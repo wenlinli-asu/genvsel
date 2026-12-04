@@ -1,0 +1,666 @@
+\documentclass[11pt,letterpaper]{article}
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage{lmodern}
+\usepackage[margin=1in]{geometry}
+\usepackage{microtype}
+\usepackage{amsmath,amssymb}
+\usepackage{booktabs}
+\usepackage{tabularx}
+\usepackage{array}
+\usepackage{enumitem}
+\usepackage{xcolor}
+\usepackage{listings}
+\usepackage{caption}
+\usepackage{tikz}
+\usetikzlibrary{arrows.meta,positioning,fit}
+\usepackage{pgfplots}
+\pgfplotsset{compat=1.18}
+\usepackage[hidelinks]{hyperref}
+
+% ---- series colours (validated categorical slots 1-4) --------
+\definecolor{sA0}{HTML}{257DE0}   % default SCIP
+\definecolor{sA2}{HTML}{F47230}   % LLM selects from menu
+\definecolor{sA4}{HTML}{00B894}   % LLM writes code (description + data)
+\definecolor{sA6b}{HTML}{F2A600}  % LLM writes code, structure-blind
+\definecolor{inkgray}{gray}{0.35}
+
+\lstset{
+  basicstyle=\ttfamily\footnotesize,
+  columns=fullflexible,
+  keepspaces=true,
+  frame=single,
+  rulecolor=\color{gray!50},
+  commentstyle=\color{inkgray}\itshape,
+  keywordstyle=\bfseries,
+  language=Python,
+  showstringspaces=false,
+  xleftmargin=1em,
+  framexleftmargin=1em
+}
+
+\setlist{itemsep=0.15em,topsep=0.3em}
+\captionsetup{font=small,labelfont=bf}
+
+\title{\textbf{Generate or Select?}\\[0.2em]
+\large An LLM Agent That Writes Primal Heuristics Inside a Live MILP Solve}
+\author{Wenlin Li\\[0.3em]
+\small Arizona State University\\
+\small Technical report, December 2026 \quad
+\small Code and data: \url{https://github.com/wenlinli-asu/genvsel}}
+\date{}
+
+\begin{document}
+\maketitle
+
+\begin{abstract}
+\noindent
+We study an LLM agent that, during a single run of a mixed-integer
+programming (MILP) solver, repeatedly reads the live solver state and the
+outcomes of its own earlier programs, and writes a new primal heuristic in
+Python. The program runs in a separate process on a spare core, and every
+improving solution it finds is injected into the running branch-and-bound
+search, where the solver checks it before accepting it. We compare this
+\emph{generate} agent against agents and rules that \emph{select} from a
+fixed menu of expert heuristics (RENS, RINS, local branching, random LNS)
+written against the same tool API, with identical context, identical compute
+and identical decision cadence. On single-source capacitated facility
+location (10 instances $\times$ 3 seeds, 900\,s per run, SCIP), generating
+code reduces the primal integral by 35.9\% relative to LLM selection
+($p=4.4\times10^{-6}$, 24/6 paired wins), meeting a decision rule fixed
+before the main experiment; LLM selection is no better than a hand-written
+rule. An information ablation shows that the gain does not come from problem
+knowledge: removing the problem description helps, and a fully
+structure-blind agent (no data, anonymized variables and constraints) is the
+best variant overall. An identification probe across eight LLMs shows that
+merely anonymizing data does not hide the problem from frontier models, which
+is why the blind condition is needed. A post-hoc decomposition attributes the
+blind agent's edge partly to an earlier first action and partly to more
+reliable programs. We discuss what these results imply for evaluating agents
+that improve their own code at runtime.
+\end{abstract}
+
+%==============================================================
+\section{Introduction}
+
+A MILP solver spends most of its time proving bounds; how quickly it finds
+good \emph{feasible} solutions depends on its primal heuristics. Modern
+solvers ship generic heuristics (rounding, diving, and large neighborhood
+search (LNS) such as RINS~\cite{danna2005rins}, RENS~\cite{berthold2014rens}
+and local branching~\cite{fischetti2003localbranching}) whose timing and
+parameters are set by fixed rules. Recent work uses LLMs to design heuristic
+code, mostly \emph{offline}: programs are evolved on training instances and
+then deployed~\cite{romera2024funsearch,liu2024eoh,ye2024reevo}.
+
+We ask a different question, closer to how one evaluates an agent: if an LLM
+agent is placed \emph{inside} a single solve, observes the state, writes code,
+sees the result and tries again, is writing new code actually better than
+choosing among good existing heuristics, under otherwise identical
+conditions? And if it is, \emph{where does the gain come from}? The second
+question matters for agent evaluation in general: a positive result can be
+produced by the agent's knowledge of the task, by the harness (its tools,
+budgets and timing), or by confounds such as latency, and these need to be
+separated by design rather than by interpretation.
+
+\paragraph{Contributions.}
+\begin{itemize}
+  \item \textbf{A runtime harness} in which an LLM agent writes heuristics
+  against a typed tool API while the solver runs, with sandboxed execution,
+  solution injection, solver-side verification and execution feedback to the
+  agent (Section~\ref{sec:harness}).
+  \item \textbf{A controlled generate-vs-select comparison} with matched
+  context, compute and cadence, a decision rule fixed in advance, paired
+  instances and seeds, and automated run-validity guards
+  (Section~\ref{sec:protocol}).
+  \item \textbf{An information ablation and an identification probe} that
+  separate problem knowledge from runtime adaptation, including a check that
+  anonymization actually hides the task (Section~\ref{sec:knowledge}).
+  \item \textbf{A mechanism analysis} that splits the best agent's gain into
+  an earlier start and better programs, and characterizes the code agents
+  write (Sections~\ref{sec:mechanism}--\ref{sec:code}).
+\end{itemize}
+
+%==============================================================
+\section{The Runtime Agent Harness}
+\label{sec:harness}
+
+\begin{figure}[t]
+\centering
+\begin{tikzpicture}[
+  font=\small,
+  box/.style={draw, rounded corners=3pt, align=center, inner sep=5pt,
+              minimum height=3.2em, text width=4.9cm},
+  arr/.style={-{Stealth[length=2.2mm]}, thick},
+  lab/.style={font=\footnotesize, align=center}]
+  \node[box] (scip)  at (0,0)    {\textbf{Main SCIP solve} (core 1)\\ branch-and-bound, 900\,s};
+  \node[box] (ctrl)  at (10.4,0)    {\textbf{Controller}\\ state snapshot + history};
+  \node[box] (agent) at (10.4,-3.2) {\textbf{Policy (arm)}\\ LLM agent or rule};
+  \node[box] (exec)  at (0,-3.2) {\textbf{Executor subprocess} (core 2)\\
+     \texttt{heuristic(data, ctx, tools)}, $\le 60$\,s};
+  \draw[arr] (scip) -- node[lab, above] {incumbent, bounds, root LP} (ctrl);
+  \draw[arr] (ctrl) -- node[lab, right] {prompt} (agent);
+  \draw[arr] (agent) -- node[lab, above] {new program, or\\ menu item + parameters} (exec);
+  \draw[arr] (exec) -- node[lab, left] {improving\\ solution\\ (\texttt{trySol})} (scip);
+  \draw[arr, dashed] (exec.south) -- ++(0,-0.7) -| node[lab, pos=0.25, below]
+    {execution outcome and errors, fed into the next prompt} (agent.south);
+\end{tikzpicture}
+\caption{Harness. The main solve never waits for the agent: the agent plans
+the next action while the current heuristic runs, and improving solutions
+are injected into the live search, where SCIP checks feasibility before
+accepting them. The outcome of each program is fed back into the next
+prompt.}
+\label{fig:harness}
+\end{figure}
+
+Figure~\ref{fig:harness} shows the loop. The main SCIP solve runs
+single-threaded on one core. A controller thread takes a snapshot of the
+solver state (incumbent and its objective, dual bound, gap, elapsed time,
+root LP solution, recent improvements) and asks the policy for the next
+action. The action is run by an executor subprocess on a second core.
+
+\paragraph{Tool API.} Every heuristic, whether written by the agent or taken
+from the menu, is a function
+\texttt{heuristic(data, ctx, tools)} that returns a variable assignment.
+\texttt{ctx} holds the root LP solution, the incumbent and the time budget.
+\texttt{tools} exposes variable lists, the objective, a random generator,
+\texttt{time\_left()}, \texttt{complete()} (extend a partial assignment by
+solving the rest) and \texttt{submip()}: build a fresh SCIP model from the
+same problem, fix or bound chosen variables, optionally add constraints and
+an objective cutoff, solve within a time limit, and return status, objective
+and a full assignment. The menu heuristics (RENS, RINS, local branching,
+random LNS) are written against exactly this API, so menu and generated code
+run on equal terms.
+
+\paragraph{Execution, injection and verification.} Programs run in an
+isolated subprocess with a hard time limit and are killed on overrun. Any
+returned assignment that improves the incumbent is passed to SCIP through
+\texttt{trySol} by a small heuristic plugin inside the main solve; SCIP checks
+every constraint before accepting it. Across the main experiment,
+1,676 of 1,679 injected solutions were accepted. The process isolation is not
+a hardened sandbox; the agent's code is trusted not to be adversarial.
+
+\paragraph{Feedback.} The prompt contains a system message, the solver state,
+recent improvements (and whether they came from SCIP or from the agent), the
+history of interventions, the agent's last two programs with their outcomes
+(status, time used, objective found, error text), the tool documentation and
+the task. The agent therefore sees whether its last neighborhood was too
+easy (solved to optimality quickly) or too hard (timed out), and whether its
+code crashed.
+
+\paragraph{Pipelining.} While a heuristic runs, the agent is already
+preparing the next action, so LLM latency does not leave the spare core idle.
+Every arm has the same minimum decision cycle (10\,s), and no arm acts before
+the root LP is solved.
+
+%==============================================================
+\section{Evaluation Protocol}
+\label{sec:protocol}
+
+\paragraph{Problem and instances.} Single-source capacitated facility
+location (CFLSS): 300 customers and 80 candidate facilities (24,080 binary
+variables, 24,381 constraints), total capacity about twice total demand,
+generated following Gasse et al.~\cite{gasse2019gcnn}. Single sourcing makes
+the LP relaxation weak, so SCIP rarely proves optimality within the budget
+(default SCIP ends at a median gap of 4.5\%), leaving room for primal
+heuristics. In a pilot on the multi-source variant SCIP found near-best
+solutions on its own and arms could not be separated, so it was dropped.
+
+\paragraph{Runs.} 10 instances $\times$ 3 seeds give 30 paired blocks. Each
+run has a 900\,s wall-clock budget, a single-threaded main solve, one spare
+core for heuristics, and at most 60\,s per heuristic program. SCIP 10.0 via
+PySCIPOpt~\cite{maher2016pyscipopt}; all LLM arms use Claude Opus 5.5 with the
+same system prompt. All 240 main runs reached the time limit.
+
+\paragraph{Arms.} Table~\ref{tab:arms}. A2 and A4 receive \emph{word-for-word
+identical} context and differ only in the output space: a menu item with
+parameters, or a program.
+
+\begin{table}[h]
+\centering\small
+\begin{tabularx}{\textwidth}{@{}l l X@{}}
+\toprule
+Arm & Policy on the spare core & What the agent sees / does \\
+\midrule
+A0  & nothing & default SCIP \\
+A7  & hand-written rule & selects from the menu; no LLM \\
+A2  & LLM selects & menu item + parameters (\textbf{select}) \\
+A8  & LLM adapts & picks a menu heuristic and rewrites its code \\
+A4  & LLM writes code & problem description + data (\textbf{generate}) \\
+A5  & LLM writes code & data only (no description) \\
+A6  & LLM writes code & anonymized data (fields renamed \texttt{d0, d1, \dots}) \\
+A6b & LLM writes code & structure-blind: no data, no description; variables and
+                         constraints renamed \texttt{v*}/\texttt{c*} in the model \\
+\bottomrule
+\end{tabularx}
+\caption{Arms. Renaming in A6b leaves SCIP's search path unchanged (identical
+node counts, LP iterations and bounds).}
+\label{tab:arms}
+\end{table}
+
+\paragraph{Metric.} The primal integral~\cite{berthold2013primal}: the primal
+gap $\gamma(t)=|z(t)-z^\star|/\max(|z(t)|,|z^\star|)$ (1 before the first
+solution) integrated over $[0, 900]$ and divided by 900. Here $z(t)$ is the
+incumbent at time $t$ and $z^\star$ the best solution found for that instance
+in any run, since no instance was solved to proven optimality. The primal
+integral rewards both final quality and how early good solutions appear, and
+it measures only the primal side, which is the only side the agent can
+affect. Arms are summarized by the shifted geometric mean (shift 0.01) over
+the 30 blocks and compared by the paired geometric-mean ratio, win/loss
+counts and the Wilcoxon signed-rank test.
+
+\paragraph{Decision rule.} Fixed before the main experiment: GO if A4 improves
+on the better selection arm (A2 or A7) by at least 10\% with $p<0.05$;
+UNCLEAR at 5--10\%; NO-GO below 5\%.
+
+\paragraph{Run-validity guards.} Runs on a shared laptop are fragile in ways
+that silently bias results. Each run records wall time and host sleep; runs
+with more than 5\,s of sleep or overrunning the budget by more than 30\,s are
+moved aside and rerun. A run in which more than half of the LLM calls failed
+(for example when the API budget was exhausted, which silently turns an LLM
+arm into default SCIP) is likewise invalidated and rerun. Invalidated runs are
+archived, not deleted.
+
+%==============================================================
+\section{Results}
+
+\begin{table}[t]
+\centering\small\setlength{\tabcolsep}{4.5pt}
+\begin{tabular}{@{}llrrrrr@{}}
+\toprule
+Arm & Policy & PI (SGM) $\downarrow$ & Final gap & Injected & Decisions & Tokens in / out \\
+\midrule
+A6b & generate, blind        & \textbf{0.0161} & 0.36\% & 253 & 526 & 1.77M / 0.73M \\
+A5  & generate, data only    & 0.0174 & \textbf{0.32\%} & 209 & 508 & 2.45M / 1.26M \\
+A6  & generate, anonymized   & 0.0197 & 0.47\% & 213 & 526 & 2.66M / 1.42M \\
+A8  & adapt menu code        & 0.0207 & 0.50\% & 226 & 493 & 3.05M / 1.03M \\
+A4  & generate, full info    & 0.0210 & 0.48\% & 225 & 506 & 2.70M / 1.31M \\
+A2  & LLM selects            & 0.0328 & 2.04\% & 255 & 548 & 0.97M / 0.10M \\
+A7  & rule selects           & 0.0340 & 2.04\% & 244 & 659 & -- \\
+A0  & default SCIP           & 0.0472 & 3.65\% & 0   & --  & -- \\
+\bottomrule
+\end{tabular}
+\caption{Main results over 30 paired blocks. Final gap is the mean gap to the
+best-known solution at 900\,s. Tokens are totals over the 30 runs of an arm.}
+\label{tab:main}
+\end{table}
+
+\begin{figure}[t]
+\centering
+\begin{tikzpicture}
+\begin{axis}[
+  width=0.86\textwidth, height=6.4cm,
+  xmin=0, xmax=900, ymin=0.25, ymax=20,
+  ymode=log,
+  log ticks with fixed point,
+  ytick={0.3,0.5,1,2,3,5,10},
+  yticklabels={0.3,0.5,1,2,3,5,10},
+  xlabel={time (s)}, ylabel={mean primal gap (\%)},
+  axis lines=left,
+  tick style={color=gray!60},
+  ymajorgrids, grid style={gray!20},
+  legend style={draw=none, font=\small, at={(0.5,1.03)}, anchor=south,
+                legend columns=4, /tikz/every even column/.append style={column sep=0.8em}},
+  every axis plot/.append style={line width=1.2pt},
+  clip mode=individual,
+]
+\addplot[color=sA0]                 table[x=t, y=A0,  col sep=comma] {fig_gap.csv};
+\addplot[color=sA2, dashed]         table[x=t, y=A2,  col sep=comma] {fig_gap.csv};
+\addplot[color=sA4, dash dot]       table[x=t, y=A4,  col sep=comma] {fig_gap.csv};
+\addplot[color=sA6b]                table[x=t, y=A6b, col sep=comma] {fig_gap.csv};
+\legend{A0 default SCIP, A2 LLM selects, A4 LLM writes code, A6b writes code (blind)}
+\node[anchor=west, font=\footnotesize] at (axis cs:905,3.65) {A0 3.65};
+\node[anchor=west, font=\footnotesize] at (axis cs:905,2.04) {A2 2.04};
+\node[anchor=west, font=\footnotesize] at (axis cs:905,0.52) {A4 0.48};
+\node[anchor=west, font=\footnotesize] at (axis cs:905,0.33) {A6b 0.36};
+\end{axis}
+\end{tikzpicture}
+\caption{Anytime behaviour: primal gap to the best-known solution, averaged
+over the 30 paired blocks (log scale). The primal integral is the area under
+each run's curve. Values at 900\,s are labeled. In the first minute the
+selection agent leads, because choosing a menu item is fast; the generating
+agents overtake it once their first programs return (about 60--100\,s) and
+keep improving until the end.}
+\label{fig:gap}
+\end{figure}
+
+\subsection{Generate vs.\ select (RQ1)}
+
+\begin{table}[h]
+\centering\small
+\begin{tabular}{@{}lrrr@{}}
+\toprule
+Comparison & PI improvement & Wins / losses & Wilcoxon $p$ \\
+\midrule
+A4 vs A2 (pre-specified test) & +35.9\% & 24 / 6 & $4.4\times10^{-6}$ \\
+A4 vs A7  & +38.2\% & 28 / 2 & $2.6\times10^{-8}$ \\
+A5 vs A2  & +46.6\% & 30 / 0 & $1.9\times10^{-9}$ \\
+A6b vs A2 & +50.8\% & 30 / 0 & $1.9\times10^{-9}$ \\
+A8 vs A2  & +37.2\% & 27 / 3 & $9.2\times10^{-6}$ \\
+A2 vs A7  & +3.6\%  & 15 / 15 & 0.73 \\
+A2 vs A0  & +30.4\% & 28 / 2 & $1.7\times10^{-6}$ \\
+\bottomrule
+\end{tabular}
+\caption{Paired comparisons (30 blocks). Improvement is $1-$ the paired
+geometric-mean ratio of primal integrals.}
+\label{tab:rq1}
+\end{table}
+
+The pre-specified test returns \textbf{GO}: A4 improves on the better
+selection arm (A2) by 35.9\% ($p=4.4\times10^{-6}$). Whether an LLM or a
+hand-written rule does the selecting makes no difference (A2 vs A7, 15/15).
+Using the spare core at all helps (A2 vs A0, +30.4\%), but the large step
+comes from being allowed to write code. The intermediate arm A8, which
+rewrites a menu heuristic, captures most of the gain (+37.2\% over A2, not
+significantly different from A4: $-2.1\%$, $p=0.64$): the value lies in
+adapting a neighborhood to the current state, not in inventing a new
+algorithm from scratch.
+
+\subsection{Does the gain come from problem knowledge? (RQ2)}
+\label{sec:knowledge}
+
+\begin{table}[h]
+\centering\small
+\begin{tabular}{@{}lrrr@{}}
+\toprule
+Comparison (information removed) & Better arm, by & Wins / losses & $p$ \\
+\midrule
+A5 vs A4 (description)                   & A5, 20.1\%  & 23 / 7 & 0.0005 \\
+A5 vs A6 (data anonymized)               & A5, 11.1\%  & 21 / 9 & 0.018 \\
+A6b vs A5 (everything)                   & A6b, 7.8\%  & 22 / 8 & 0.023 \\
+A6b vs A6                                & A6b, 18.1\% & 22 / 8 & 0.0007 \\
+A6b vs A4                                & A6b, 23.2\% & 24 / 6 & $3.5\times10^{-5}$ \\
+\bottomrule
+\end{tabular}
+\caption{Information ablation. Each step removes information from the agent.}
+\label{tab:ablation}
+\end{table}
+
+Table~\ref{tab:ablation} runs against intuition: \textbf{every removal of
+problem information helps}. The natural-language description hurts the
+most.
+
+\paragraph{Does anonymization hide the task?} An ablation is only meaningful
+if the removed information is really gone. In the A6 logs, all 30 runs used
+words such as \emph{facility}, \emph{customer} or \emph{location} in their
+explanations (507 of 526 decisions, typically from the first or second
+decision on). We then ran an independent identification probe: eight models
+were shown the A6 prompt ten times each and asked what the problem is
+(Table~\ref{tab:probe}). Frontier models recover the problem class, and often
+its capacity and single-source structure, from array shapes and value ranges
+alone. This motivated A6b, which removes data altogether and renames the model
+itself. In A6b, \emph{facility} appeared in only 14 of 30 runs, always as a
+generic example (``e.g.\ a period, machine or facility''), never as an
+identification.
+
+\begin{table}[h]
+\centering\small
+\begin{tabular}{@{}lccc@{}}
+\toprule
+Model & Facility location & + capacitated & + single-source \\
+\midrule
+Claude Opus 5.5    & 10/10 & 10/10 & 9/10 \\
+Claude Sonnet 5.5  & 10/10 & 10/10 & 10/10 \\
+Claude Haiku 5.5   & 10/10 & 10/10 & 7/10 \\
+Gemini Flash 3.5   & 10/10 & 10/10 & 1/10 \\
+GPT-5 mini         & 9/10  & 8/10  & 0/10 \\
+gpt-oss-120b       & 8/10  & 8/10  & 0/10 \\
+Llama 4 Scout 17B  & 0/10  & --    & -- \\
+Mistral 7B         & 0/10  & --    & -- \\
+\bottomrule
+\end{tabular}
+\caption{Identification probe on the anonymized (A6) prompt.}
+\label{tab:probe}
+\end{table}
+
+\subsection{Mechanism: earlier start or better code?}
+\label{sec:mechanism}
+
+The median LLM time per decision is almost the same across generating arms
+(54--57\,s); the difference is the \emph{first} decision. With data in the
+prompt, the agent writes a longer, more problem-specific first program, so
+its first heuristic starts later (median 37\,s for A4, 36\,s for A5, 18\,s
+for A6, 20\,s for A8, 11\,s for A6b). Because the primal integral weights
+early progress, this head start could explain A6b's lead on its own.
+
+We bound its effect post hoc by delaying A6b's trajectory until its first
+heuristic starts at the same time as its opponent's, then recomputing the
+primal integral (Table~\ref{tab:split}). The harsh bound shifts everything
+after A6b's first launch, including SCIP's own improvements; the lenient
+bound shifts only A6b's injected solutions.
+
+\begin{table}[h]
+\centering\small
+\begin{tabular}{@{}lccc@{}}
+\toprule
+A6b vs & Observed & Harsh bound & Lenient bound \\
+\midrule
+A5 & +7.8\% ($p$=0.02)  & $-19.7\%$ & +1.2\% ($p$=1) \\
+A4 & +23.2\%            & $-1.3\%$ (n.s.) & +17.2\% ($p$=0.002) \\
+A6 & +18.1\%            & +11.4\% ($p$=0.06) & +16.5\% ($p$=0.002) \\
+A8 & +21.6\%            & +13.8\% ($p$=0.055) & +19.8\% ($p$=0.004) \\
+\bottomrule
+\end{tabular}
+\caption{Removing A6b's head start. Against A5 the edge is essentially the
+earlier start; against A4, A6 and A8 most of it survives.}
+\label{tab:split}
+\end{table}
+
+Comparing decisions launched in the same state (binned by the gap at launch)
+points the same way. In all four bins below a 3\% gap, A6b's programs improve
+the incumbent most often (44--82\%, versus 16--71\% for the other arms), and
+overall they return a solution most often (73.8\% of decisions vs 60--64\%), while A5's successful
+programs make larger improvements in the 0.5--3\% bins: many small steps
+versus fewer large ones. Blind programs are also cheaper:
+1.77M/0.73M tokens over 30 runs, against 2.45M/1.26M for A5.
+
+\subsection{What the agent writes}
+\label{sec:code}
+
+\begin{table}[h]
+\centering\small
+\begin{tabular}{@{}lccccc@{}}
+\toprule
+Technique in the program & A4 & A5 & A6 & A6b & A8 \\
+\midrule
+calls \texttt{tools.submip} (LNS / local branching) & 95\% & 93\% & 95\% & 100\% & 100\% \\
+sub-MIP and own shift/swap local search together   & 25\% & 26\% & 11\% & 0\%   & 10\% \\
+no sub-MIP at all                                  & 5\%  & 7\%  & 5\%  & 0\%   & 0\% \\
+mentions RINS                                      & 16\% & 22\% & 24\% & 53\%  & 7\% \\
+mentions local branching                           & 22\% & 23\% & 21\% & 41\%  & 11\% \\
+\bottomrule
+\end{tabular}
+\caption{Techniques in agent-written programs (all decisions of all 30 runs).}
+\label{tab:code}
+\end{table}
+
+Almost every program is an LNS variant: fix most variables and let a
+sub-MIP solve the rest (Table~\ref{tab:code}). The agent's contribution is
+in \emph{how} the neighborhood is chosen (LP--incumbent disagreement,
+variable groups, spatial regions, Hamming balls), \emph{how large} it is and
+how much time each sub-MIP gets, adjusted from whether the previous sub-MIP
+finished too fast or timed out, and \emph{when} to switch strategy across
+the roughly 17 decisions of a run. Appendix~\ref{app:code} shows a typical
+blind program. Programs without a sub-MIP cluster near the end of the run,
+where the agent explains that little time is left: in the 800--900\,s window
+39\% of A5's programs avoid sub-MIPs, against 2\% in the first 300\,s. They
+improve the incumbent about 15\% of the time, against about 45\% for
+sub-MIP programs.
+
+%==============================================================
+\section{Discussion: Lessons for Evaluating Self-Improving Agents}
+
+\paragraph{Control the output space, not just the inputs.} With identical
+context and compute, the only difference between A2 and A4 is whether the
+agent may write code. That one change is worth 36\%, while swapping the
+selector from an LLM to a rule is worth nothing. Evaluations that compare an
+agent against a non-agent baseline with different tools or compute cannot
+make this attribution.
+
+\paragraph{Information ablations can backfire, and must be verified.} More
+task information made the agent worse here, plausibly because it invites
+longer, more specialized first programs that start later and fail more often.
+Anonymization did not remove the information for strong models, so a naive
+ablation would have measured nothing. We recommend pairing any ablation with
+a probe that tests whether the removed information can still be recovered.
+
+\paragraph{Latency is part of the agent.} Under an anytime metric, the time
+to the first useful action matters as much as action quality. Reporting both
+an observed comparison and latency-corrected bounds keeps the two apart.
+
+\paragraph{The harness steers the agent.} The agent writes LNS almost
+exclusively, and \texttt{submip} is the only strong tool it is given. Two
+follow-up controls test this directly (Section~\ref{sec:limits}).
+
+\section{Limitations and Ongoing Work}
+\label{sec:limits}
+
+\begin{itemize}
+  \item \textbf{One problem class and one agent model.} The probe shows large
+  differences between models; whether the findings carry over to smaller
+  models, or to problems where LNS is not the right tool, is open.
+  \item \textbf{Does the feedback loop matter?} The agent sees its earlier
+  programs and their outcomes, but we have not yet ablated that history, so
+  the results show that \emph{runtime code generation} helps, not yet that
+  the agent \emph{improves across iterations}. A no-history arm and a
+  write-once arm are the direct tests.
+  \item \textbf{Harness controls (in progress).} A5L gives each program
+  180\,s instead of 60\,s; A5N removes \texttt{submip} and blocks solver
+  imports in the executor. In a 240\,s smoke test on one instance, the A5N
+  agent wrote iterated local search, simulated annealing, a Lagrangian
+  heuristic and region-based reassignment; three of its four programs improved
+  the incumbent and SCIP accepted all of their solutions. The full runs were
+  paused when the API budget ran out.
+  \item \textbf{Post-hoc head-start analysis.} A rerun that forces A6b's first
+  launch to a later time would test the head-start explanation directly.
+  \item \textbf{Single machine, extra core.} All runs used one 8-core laptop,
+  three runs at a time; timing noise from concurrency remains. Arms that use
+  the spare core get more compute than default SCIP (A0); the main comparison
+  (A4 vs A2/A7) is matched in compute.
+  \item \textbf{LLM cost is not charged against the solver.} The agent runs
+  remotely; the full study cost about \$200 in API calls, and output tokens
+  made up about two thirds of it.
+\end{itemize}
+
+\section{Conclusion}
+
+An LLM agent that writes heuristics during a live MILP solve clearly
+outperforms the same agent choosing among expert heuristics, under matched
+context and compute. The gain does not come from knowing the problem: a
+structure-blind agent is the best variant, and verifying that blindness
+required an explicit identification probe. The agent's real role is an
+online controller of LNS neighborhoods, deciding where and how widely to
+search next from execution feedback, while the solver does the search.
+
+%==============================================================
+\begin{thebibliography}{10}\small
+
+\bibitem{berthold2013primal}
+T.~Berthold. Measuring the impact of primal heuristics.
+\emph{Operations Research Letters}, 41(6):611--614, 2013.
+
+\bibitem{berthold2014rens}
+T.~Berthold. RENS: The optimal rounding.
+\emph{Mathematical Programming Computation}, 6(1):33--54, 2014.
+
+\bibitem{danna2005rins}
+E.~Danna, E.~Rothberg, and C.~Le~Pape. Exploring relaxation induced
+neighborhoods to improve MIP solutions.
+\emph{Mathematical Programming}, 102(1):71--90, 2005.
+
+\bibitem{fischetti2003localbranching}
+M.~Fischetti and A.~Lodi. Local branching.
+\emph{Mathematical Programming}, 98(1):23--47, 2003.
+
+\bibitem{gasse2019gcnn}
+M.~Gasse, D.~Ch\'etelat, N.~Ferroni, L.~Charlin, and A.~Lodi. Exact
+combinatorial optimization with graph convolutional neural networks.
+In \emph{NeurIPS}, 2019.
+
+\bibitem{liu2024eoh}
+F.~Liu, X.~Tong, M.~Yuan, X.~Lin, F.~Luo, Z.~Wang, Z.~Lu, and Q.~Zhang.
+Evolution of heuristics: Towards efficient automatic algorithm design using
+large language model. In \emph{ICML}, 2024.
+
+\bibitem{maher2016pyscipopt}
+S.~Maher, M.~Miltenberger, J.~P.~Pedroso, D.~Rehfeldt, R.~Schwarz, and
+F.~Serrano. PySCIPOpt: Mathematical programming in Python with the SCIP
+optimization suite. In \emph{International Congress on Mathematical
+Software (ICMS)}, 2016.
+
+\bibitem{romera2024funsearch}
+B.~Romera-Paredes et al. Mathematical discoveries from program search with
+large language models. \emph{Nature}, 625:468--475, 2024.
+
+\bibitem{ye2024reevo}
+H.~Ye, J.~Wang, Z.~Cao, F.~Berto, C.~Hua, H.~Kim, J.~Park, and G.~Song.
+ReEvo: Large language models as hyper-heuristics with reflective evolution.
+In \emph{NeurIPS}, 2024.
+
+\end{thebibliography}
+
+%==============================================================
+\appendix
+\section{An Agent-Written Program (A6b, structure-blind)}
+\label{app:code}
+
+Written at $t=61$\,s in a run on instance 001 (seed 2); it improved the
+incumbent. The agent's explanation: ``an adaptive LNS around the best
+incumbent: each sub-MIP keeps fixed the integer variables where the incumbent
+agrees with the root LP and frees a random share of the rest, alternating
+that with plain random destroy.'' The fixing rate is adapted from each
+sub-MIP's outcome.
+
+\begin{lstlisting}
+def heuristic(data, ctx, tools):
+    lp = ctx.get("root_lp")
+    inc = ctx.get("incumbent")
+    best_obj = ctx.get("incumbent_obj")
+    if inc is None:
+        return None
+    ints = tools.int_vars
+    rng = tools.rng
+    ref = {v: round(inc[v]) for v in ints if v in inc}
+    best = None
+
+    def accept(obj, sol):
+        nonlocal best_obj, best, ref
+        if sol is not None and obj is not None and (best_obj is None or obj < best_obj - 1e-9):
+            best_obj = obj
+            best = sol
+            ref = {v: round(sol[v]) for v in ints}
+            return True
+        return False
+
+    fr = 0.80
+    it = 0
+    while tools.time_left() > 7:
+        it += 1
+        if lp is not None and it % 2 == 1:
+            # RINS-style: keep agreeing vars fixed with prob high, free disagreeing ones
+            fix = {}
+            for v in ints:
+                x = lp.get(v)
+                if x is not None and abs(x - ref[v]) < 1e-6:
+                    if rng.random() < max(fr, 0.9):
+                        fix[v] = ref[v]
+                else:
+                    if rng.random() < fr - 0.3:
+                        fix[v] = ref[v]
+        else:
+            fix = {v: ref[v] for v in ints if rng.random() < fr}
+        try:
+            st, obj, sol = tools.submip(fix=fix, time_limit=min(tools.time_left() - 4, 12),
+                                        cutoff=best_obj)
+        except Exception:
+            break
+        if accept(obj, sol):
+            fr = max(0.6, fr - 0.03)
+        else:
+            if st is not None and "optimal" in str(st).lower():
+                fr = max(0.55, fr - 0.07)   # neighborhood exhausted -> enlarge
+            else:
+                fr = min(0.93, fr + 0.04)   # too hard -> shrink
+    return best
+\end{lstlisting}
+
+\end{document}
