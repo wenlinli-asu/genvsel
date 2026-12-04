@@ -1,0 +1,387 @@
+{
+ "stem": "instances/cflss_main/cflss_001",
+ "arm": "A6b",
+ "seed": 1,
+ "time_limit": 900.0,
+ "pipeline": 1,
+ "slept_s": 114.0,
+ "heur_time": 60.0,
+ "wall": 900.1,
+ "status": "timelimit",
+ "primal": 39532.74697343857,
+ "dual": 39114.993278832364,
+ "gap": 0.01068014230830192,
+ "nodes": 895,
+ "solve_time": 900.027771,
+ "root_lp_t": 2.15,
+ "root_lp_obj": 39009.435513734425,
+ "improvements": [
+  [
+   0.75,
+   75840.4723922137,
+   "scip"
+  ],
+  [
+   2.2,
+   53347.27830210505,
+   "scip"
+  ],
+  [
+   4.3,
+   51677.10008806502,
+   "scip"
+  ],
+  [
+   9.55,
+   50655.98048962011,
+   "scip"
+  ],
+  [
+   13.96,
+   50561.29332635102,
+   "scip"
+  ],
+  [
+   41.89,
+   45086.047408743,
+   "scip"
+  ],
+  [
+   43.35,
+   41689.354580155596,
+   "scip"
+  ],
+  [
+   72.21,
+   40600.412680830574,
+   "gen#1"
+  ],
+  [
+   72.23,
+   39919.96646486458,
+   "gen#2"
+  ],
+  [
+   189.27,
+   39771.334859937575,
+   "gen#4"
+  ],
+  [
+   297.62,
+   39722.728279696574,
+   "gen#6"
+  ],
+  [
+   348.35,
+   39567.758995095595,
+   "gen#7"
+  ],
+  [
+   459.4,
+   39563.833869436596,
+   "gen#9"
+  ],
+  [
+   683.3,
+   39562.8121465576,
+   "gen#11"
+  ],
+  [
+   828.83,
+   39532.74697343857,
+   "gen#14"
+  ]
+ ],
+ "injections": [
+  {
+   "t": 72.22,
+   "label": "gen#1",
+   "obj": 40600.4126808306,
+   "accepted": true,
+   "via": "heur"
+  },
+  {
+   "t": 72.25,
+   "label": "gen#2",
+   "obj": 39919.9664648646,
+   "accepted": true,
+   "via": "heur"
+  },
+  {
+   "t": 189.28,
+   "label": "gen#4",
+   "obj": 39771.3348599376,
+   "accepted": true,
+   "via": "heur"
+  },
+  {
+   "t": 297.64,
+   "label": "gen#6",
+   "obj": 39722.7282796966,
+   "accepted": true,
+   "via": "heur"
+  },
+  {
+   "t": 348.37,
+   "label": "gen#7",
+   "obj": 39567.7589950956,
+   "accepted": true,
+   "via": "heur"
+  },
+  {
+   "t": 459.42,
+   "label": "gen#9",
+   "obj": 39563.8338694366,
+   "accepted": true,
+   "via": "heur"
+  },
+  {
+   "t": 683.31,
+   "label": "gen#11",
+   "obj": 39562.8121465576,
+   "accepted": true,
+   "via": "heur"
+  },
+  {
+   "t": 828.86,
+   "label": "gen#14",
+   "obj": 39532.7469734386,
+   "accepted": true,
+   "via": "heur"
+  }
+ ],
+ "history": [
+  {
+   "t": 2.2,
+   "decide_s": 8.5,
+   "kind": "code",
+   "code": "def heuristic(data, ctx, tools):\n    import time\n    t0 = time.time()\n    lp = ctx.get(\"root_lp\") or {}\n    inc = ctx.get(\"incumbent\")\n    best = None\n    best_obj = ctx.get(\"incumbent_obj\")\n    if inc is None:\n        st, obj, sol = tools.submip(time_limit=min(40, tools.time_left()-5), emphasis_feasibility=True)\n        return sol\n    cur = dict(inc)\n    rng = tools.rng\n    fracs = [0.0, 0.3, 0.5]\n    it = 0\n    while tools.time_left() > 8 and it < 6:\n        drop = fracs[min(it, len(fracs)-1)] if it < 3 else 0.4 + 0.1 * rng.random()\n        fix = {}\n        for v in tools.int_vars:\n            if v not in cur:\n                continue\n            x = cur[v]\n            l = lp.get(v)\n            if l is not None and abs(l - x) < 1e-6:\n                if drop > 0 and rng.random() < drop:\n                    continue\n                fix[v] = round(x)\n        tl = min(18, tools.time_left() - 5)\n        if tl < 3:\n            break\n        st, obj, sol = tools.submip(fix=fix, time_limit=tl, cutoff=best_obj - 1e-6 if best_obj is not None else None)\n        if sol is not None and obj is not None and (best_obj is None or obj < best_obj - 1e-6):\n            best_obj = obj\n            best = sol\n            cur = {v: sol[v] for v in tools.int_vars if v in sol}\n        it += 1\n    return best\n",
+   "label": "gen#1",
+   "reason": "Plan: run RINS-style neighborhood search, fixing integer variables where the incumbent and the root LP agree, then solve sub-MIPs with a cutoff; if fewer variables agree, loosen the fixing set at random over a few rounds.",
+   "t_launch": 10.7,
+   "status": "ok",
+   "obj": 40600.4126808306,
+   "runtime": 55.25,
+   "error": null,
+   "improved_incumbent": true
+  },
+  {
+   "t": 10.8,
+   "decide_s": 55.6,
+   "kind": "code",
+   "code": "def heuristic(data, ctx, tools):\n    import math\n    lp = ctx.get(\"root_lp\") or {}\n    inc = ctx.get(\"incumbent\")\n    best_obj = ctx.get(\"incumbent_obj\")\n    best = None\n    rng = tools.rng\n    ivars = tools.int_vars\n\n    # RENS: fix LP-integral vars, bound fractional ones to floor/ceil\n    if lp:\n        fix, lb, ub = {}, {}, {}\n        for v in ivars:\n            x = lp.get(v)\n            if x is None:\n                continue\n            if abs(x - round(x)) < 1e-6:\n                fix[v] = round(x)\n            else:\n                lb[v] = math.floor(x)\n                ub[v] = math.ceil(x)\n        tl = min(22, tools.time_left() - 6)\n        if tl > 3:\n            st, obj, sol = tools.submip(fix=fix, lower_bounds=lb, upper_bounds=ub, time_limit=tl,\n                                        cutoff=best_obj - 1e-6 if best_obj is not None else None)\n            if sol is not None and obj is not None and (best_obj is None or obj < best_obj - 1e-6):\n                best_obj, best = obj, sol\n                inc = {v: sol[v] for v in ivars if v in sol}\n\n    # random-block neighborhoods around incumbent (prefer freeing LP-disagreeing vars)\n    if inc is None:\n        return best\n    cur = dict(inc)\n    it = 0\n    while tools.time_left() > 9 and it < 5:\n        keep = 0.8 - 0.05 * it\n        fix = {}\n        for v in ivars:\n            if v not in cur:\n                continue\n            x = cur[v]\n            l = lp.get(v)\n            agree = l is not None and abs(l - x) < 1e-6\n            p = keep if agree else keep * 0.5\n            if rng.random() < p:\n                fix[v] = round(x)\n        tl = min(12, tools.time_left() - 6)\n        if tl < 3:\n            break\n        st, obj, sol = tools.submip(fix=fix, time_limit=tl,\n                                    cutoff=best_obj - 1e-6 if best_obj is not None else None)\n        if sol is not None and obj is not None and (best_obj is None or obj < best_obj - 1e-6):\n            best_obj, best = obj, sol\n            cur = {v: sol[v] for v in ivars if v in sol}\n        it += 1\n    return best\n",
+   "label": "gen#2",
+   "reason": "This tries RENS first, fixing every integer variable whose root LP value is integral and limiting the 253 fractional ones to floor/ceil, then follows with random-block neighborhoods around the best solution (fix 60\u201380% of the integers) instead of repeating the LP-agreement RINS from last time.",
+   "t_launch": 66.4,
+   "status": "ok",
+   "obj": 39919.9664648646,
+   "runtime": 4.5,
+   "error": null,
+   "improved_incumbent": true
+  },
+  {
+   "t": 66.4,
+   "decide_s": 14.3,
+   "kind": "code",
+   "code": "def heuristic(data, ctx, tools):\n    lp = ctx.get(\"root_lp\") or {}\n    inc = ctx.get(\"incumbent\")\n    best_obj = ctx.get(\"incumbent_obj\")\n    best = None\n    rng = tools.rng\n    ivars = tools.int_vars\n    if inc is None:\n        st, obj, sol = tools.submip(time_limit=min(40, tools.time_left() - 5), emphasis_feasibility=True)\n        return sol\n    cur = {v: inc[v] for v in ivars if v in inc}\n    ks = [15, 30, 60]\n    kidx = 0\n    drop = 0.2\n    it = 0\n    while tools.time_left() > 9:\n        if it % 2 == 0:\n            # local branching\n            row = {}\n            rhs = ks[kidx]\n            for v, x in cur.items():\n                xr = round(x)\n                if xr == 0:\n                    row[v] = row.get(v, 0) + 1.0\n                elif xr == 1:\n                    row[v] = row.get(v, 0) - 1.0\n                    rhs -= 1\n            tl = min(14, tools.time_left() - 6)\n            if tl < 3:\n                break\n            st, obj, sol = tools.submip(extra_constraints=[(row, \"<=\", rhs)], time_limit=tl,\n                                        cutoff=best_obj - 1e-6 if best_obj is not None else None)\n            if sol is not None and obj is not None and (best_obj is None or obj < best_obj - 1e-6):\n                best_obj, best = obj, sol\n                cur = {v: sol[v] for v in ivars if v in sol}\n            else:\n                kidx = min(kidx + 1, len(ks) - 1)\n        else:\n            fix = {}\n            for v, x in cur.items():\n                l = lp.get(v)\n                if l is not None and abs(l - x) < 1e-6 and rng.random() >= drop:\n                    fix[v] = round(x)\n            tl = min(12, tools.time_left() - 6)\n            if tl < 3:\n                break\n            st, obj, sol = tools.submip(fix=fix, time_limit=tl,\n                                        cutoff=best_obj - 1e-6 if best_obj is not None else None)\n            if sol is not None and obj is not None and (best_obj is None or obj < best_obj - 1e-6):\n                best_obj, best = obj, sol\n                cur = {v: sol[v] for v in ivars if v in sol}\n            else:\n                drop = min(0.6, drop + 0.1)\n        it += 1\n    return best\n",
+   "label": "gen#3",
+   "reason": "MIPs that bound the Hamming distance on 0/1 variables, and RINS-style sub-MIPs that fix variables where the incumbent agrees with the LP, with random unfixing. Every sub-MIP uses an objective cutoff just below the best known value, and the radius or drop rate grows when a round finds no improvement.",
+   "t_launch": 80.8,
+   "status": "no_solution",
+   "obj": null,
+   "runtime": 53.09,
+   "error": null,
+   "improved_incumbent": false
+  },
+  {
+   "t": 80.8,
+   "decide_s": 53.3,
+   "kind": "code",
+   "code": "def heuristic(data, ctx, tools):\n    lp = ctx.get(\"root_lp\") or {}\n    inc = ctx.get(\"incumbent\")\n    best_obj = ctx.get(\"incumbent_obj\")\n    best = None\n    rng = tools.rng\n    ivars = tools.int_vars\n    if inc is None:\n        st, obj, sol = tools.submip(time_limit=min(40, tools.time_left() - 5), emphasis_feasibility=True)\n        return sol\n    cur = {v: inc[v] for v in ivars if v in inc}\n\n    def run(fix, tl):\n        nonlocal best_obj, best, cur\n        if tl < 3:\n            return False\n        st, obj, sol = tools.submip(fix=fix, time_limit=tl,\n                                    cutoff=best_obj - 1e-6 if best_obj is not None else None)\n        if sol is not None and obj is not None and (best_obj is None or obj < best_obj - 1e-6):\n            best_obj, best = obj, sol\n            cur = {v: sol[v] for v in ivars if v in sol}\n            return True\n        return False\n\n    # 1) strict RINS\n    fix = {}\n    for v, x in cur.items():\n        l = lp.get(v)\n        if l is not None and abs(l - x) < 1e-6:\n            fix[v] = round(x)\n    run(fix, min(20, tools.time_left() - 6))\n\n    # 2) contiguous block neighborhoods (exploit index structure)\n    n = len(ivars)\n    frac = 0.15\n    while tools.time_left() > 10:\n        disagree = set(v for v, x in cur.items()\n                       if lp.get(v) is None or abs(lp[v] - x) > 1e-6)\n        w = max(1, int(frac * n))\n        start = rng.randrange(n)\n        free = set(ivars[(start + i) % n] for i in range(w))\n        free |= disagree\n        fix = {v: round(x) for v, x in cur.items() if v not in free}\n        ok = run(fix, min(10, tools.time_left() - 6))\n        if not ok:\n            frac = min(0.4, frac + 0.05)\n    return best\n",
+   "label": "gen#4",
+   "reason": "b-MIP (fix every integer where the incumbent agrees with the root LP), then switches to structured block neighborhoods, unlike gen#3's random fixings. Each block neighborhood frees a contiguous window of the variable list plus all LP-disagreeing variables, and fixes everything else to the incumbent.",
+   "t_launch": 134.1,
+   "status": "ok",
+   "obj": 39771.3348599376,
+   "runtime": 54.23,
+   "error": null,
+   "improved_incumbent": true
+  },
+  {
+   "t": 134.1,
+   "decide_s": 54.5,
+   "kind": "code",
+   "code": "def heuristic(data, ctx, tools):\n    lp = ctx.get(\"root_lp\") or {}\n    inc = ctx.get(\"incumbent\")\n    best_obj = ctx.get(\"incumbent_obj\")\n    best = None\n    rng = tools.rng\n    ivars = tools.int_vars\n    if inc is None:\n        st, obj, sol = tools.submip(time_limit=min(40, tools.time_left() - 5), emphasis_feasibility=True)\n        return sol\n    cur = {v: inc[v] for v in ivars if v in inc}\n    dual = 39092.5\n    free_frac = 0.25\n    target = 0.4  # fraction of remaining gap to demand\n    while tools.time_left() > 9:\n        tl = min(11, tools.time_left() - 6)\n        if tl < 3:\n            break\n        disagree = set(v for v, x in cur.items()\n                       if lp.get(v) is None or abs(lp[v] - x) > 1e-6)\n        fix = {}\n        for v, x in cur.items():\n            if v in disagree:\n                continue\n            if rng.random() >= free_frac:\n                fix[v] = round(x)\n        gap = max(best_obj - dual, 1.0)\n        cut = best_obj - max(1e-6, target * gap)\n        st, obj, sol = tools.submip(fix=fix, time_limit=tl, cutoff=cut,\n                                    emphasis_feasibility=True)\n        if sol is not None and obj is not None and obj < best_obj - 1e-6:\n            best_obj, best = obj, sol\n            cur = {v: sol[v] for v in ivars if v in sol}\n        else:\n            # relax demand, then enlarge neighborhood\n            if target > 0.05:\n                target *= 0.5\n            else:\n                target = 0.0\n                free_frac = min(0.6, free_frac + 0.1)\n    return best\n",
+   "label": "gen#5",
+   "reason": "dom scattered subset of integer variables (not contiguous blocks) and frees the rest, always freeing variables that disagree with the root LP, and solves each sub-MIP with feasibility emphasis under a cutoff that demands a clear improvement, adapting both the free fraction and the target as it goes.",
+   "t_launch": 188.6,
+   "status": "no_solution",
+   "obj": null,
+   "runtime": 54.16,
+   "error": null,
+   "improved_incumbent": false
+  },
+  {
+   "t": 188.6,
+   "decide_s": 54.4,
+   "kind": "code",
+   "code": "def heuristic(data, ctx, tools):\n    lp = ctx.get(\"root_lp\") or {}\n    inc = ctx.get(\"incumbent\")\n    best_obj = ctx.get(\"incumbent_obj\")\n    best = None\n    rng = tools.rng\n    ivars = tools.int_vars\n    if inc is None:\n        st, obj, sol = tools.submip(time_limit=min(40, tools.time_left() - 5), emphasis_feasibility=True)\n        return sol\n    cur = {v: inc[v] for v in ivars if v in inc}\n    n = len(ivars)\n    k = 20\n    it = 0\n    while tools.time_left() > 10:\n        tl = min(12, tools.time_left() - 6)\n        if tl < 3:\n            break\n        it += 1\n        # local branching row over 0/1-valued vars\n        row = {}\n        rhs = k\n        for v, x in cur.items():\n            r = round(x)\n            if r == 0:\n                row[v] = row.get(v, 0) + 1.0\n            elif r == 1:\n                row[v] = row.get(v, 0) - 1.0\n                rhs -= 1\n        # rhs: sum_{x=0} x + sum_{x=1}(1-x) <= k  ->  sum_{0} x - sum_{1} x <= k - |ones|\n        fix = {}\n        if it % 2 == 0:\n            # additionally fix part of LP-agreeing vars, keep a random block free\n            w = int(0.2 * n)\n            start = rng.randrange(n)\n            free = set(ivars[(start + i) % n] for i in range(w))\n            for v, x in cur.items():\n                if v in free:\n                    continue\n                l = lp.get(v)\n                if l is not None and abs(l - x) < 1e-6 and rng.random() < 0.7:\n                    fix[v] = round(x)\n        st, obj, sol = tools.submip(fix=fix, time_limit=tl,\n                                    extra_constraints=[(row, \"<=\", rhs)],\n                                    cutoff=best_obj - 1e-6)\n        if sol is not None and obj is not None and obj < best_obj - 1e-6:\n            best_obj, best = obj, sol\n            cur = {v: sol[v] for v in ivars if v in sol}\n            k = max(10, int(k * 0.8))\n        else:\n            if st is not None and \"infeas\" in str(st).lower():\n                k = int(k * 2)  # neighborhood exhausted, enlarge\n            else:\n                k = max(8, int(k * 0.7))  # timed out, shrink\n            k = min(k, 400)\n    return best\n",
+   "label": "gen#6",
+   "reason": "This run uses local branching around the incumbent: each sub-MIP adds one Hamming-distance row over the 0/1 integer variables. The distance limit k adapts between rounds, while LP-agreeing variables are sometimes fixed and a random index block is always left free to keep each sub-MIP small.",
+   "t_launch": 243.0,
+   "status": "ok",
+   "obj": 39722.7282796966,
+   "runtime": 53.18,
+   "error": null,
+   "improved_incumbent": true
+  },
+  {
+   "t": 243.0,
+   "decide_s": 53.5,
+   "kind": "code",
+   "code": "def heuristic(data, ctx, tools):\n    lp = ctx.get(\"root_lp\") or {}\n    inc = ctx.get(\"incumbent\")\n    best_obj = ctx.get(\"incumbent_obj\")\n    if inc is None:\n        st, obj, sol = tools.submip(time_limit=min(40, tools.time_left() - 5), emphasis_feasibility=True)\n        return sol\n    rng = tools.rng\n    ivars = tools.int_vars\n    cur = {v: inc[v] for v in ivars if v in inc}\n    best = None\n    # Phase 1: fix only \"zero-zero\" agreement (LP and incumbent both zero); large single solve\n    def zero_fix(c):\n        f = {}\n        for v, x in c.items():\n            l = lp.get(v)\n            if l is not None and abs(x) < 1e-6 and abs(l) < 1e-6:\n                f[v] = 0\n        return f\n    tl = min(26, tools.time_left() - 8)\n    if tl > 5:\n        st, obj, sol = tools.submip(fix=zero_fix(cur), time_limit=tl, cutoff=best_obj - 1e-6)\n        if sol is not None and obj is not None and obj < best_obj - 1e-6:\n            best_obj, best = obj, sol\n            cur = {v: sol[v] for v in ivars if v in sol}\n    # Phase 2: block neighborhoods: free a contiguous block of nonzero/disagreeing vars,\n    # fix everything else to incumbent\n    n = len(ivars)\n    frac = 0.15\n    while tools.time_left() > 9:\n        tl = min(12, tools.time_left() - 6)\n        if tl < 3:\n            break\n        w = int(frac * n)\n        start = rng.randrange(n)\n        free = set(ivars[(start + i) % n] for i in range(w))\n        fix = {}\n        for v, x in cur.items():\n            if v in free:\n                continue\n            l = lp.get(v)\n            if l is not None and abs(l - x) > 1e-6 and rng.random() < 0.5:\n                continue  # leave some disagreeing vars free too\n            fix[v] = round(x)\n        st, obj, sol = tools.submip(fix=fix, time_limit=tl, cutoff=best_obj - 1e-6)\n        if sol is not None and obj is not None and obj < best_obj - 1e-6:\n            best_obj, best = obj, sol\n            cur = {v: sol[v] for v in ivars if v in sol}\n        else:\n            s = str(st).lower()\n            if \"infeas\" in s or \"optimal\" in s:\n                frac = min(0.5, frac * 1.4)\n            else:\n                frac = max(0.05, frac * 0.75)\n    return best\n",
+   "label": "gen#7",
+   "reason": "arlier calls: instead of many small random fixings or local branching, it makes one large sub-MIP call that fixes only the variables where the root LP and the incumbent are both zero, then spends the remaining time on structured block neighborhoods, each with an objective cutoff below the incumbent.",
+   "t_launch": 296.6,
+   "status": "ok",
+   "obj": 39567.7589950956,
+   "runtime": 51.41,
+   "error": null,
+   "improved_incumbent": true
+  },
+  {
+   "t": 296.6,
+   "decide_s": 51.6,
+   "kind": "code",
+   "code": "def heuristic(data, ctx, tools):\n    lp = ctx.get(\"root_lp\") or {}\n    inc = ctx.get(\"incumbent\")\n    best_obj = ctx.get(\"incumbent_obj\")\n    if inc is None:\n        st, obj, sol = tools.submip(time_limit=min(40, tools.time_left() - 5), emphasis_feasibility=True)\n        return sol\n    rng = tools.rng\n    ivars = tools.int_vars\n    cur = {v: inc[v] for v in ivars if v in inc}\n    best = None\n    p = 0.85  # fraction of agreeing vars to fix\n    while tools.time_left() > 9:\n        tl = min(14, tools.time_left() - 6)\n        if tl < 3:\n            break\n        fix = {}\n        for v, x in cur.items():\n            l = lp.get(v)\n            if l is None:\n                continue\n            if abs(l - x) < 1e-6:\n                if rng.random() < p:\n                    fix[v] = round(x)\n            elif abs(l - round(l)) < 1e-6 and rng.random() < 0.3 * p:\n                # integral LP value but disagreeing: occasionally keep incumbent value\n                fix[v] = round(x)\n        st, obj, sol = tools.submip(fix=fix, time_limit=tl, cutoff=best_obj - 1e-6)\n        s = str(st).lower()\n        if sol is not None and obj is not None and obj < best_obj - 1e-6:\n            best_obj, best = obj, sol\n            cur = {v: sol[v] for v in ivars if v in sol}\n            p = max(0.5, p - 0.03)\n        elif \"infeas\" in s or \"optimal\" in s:\n            p = max(0.4, p - 0.08)   # neighborhood exhausted -> enlarge\n        else:\n            p = min(0.97, p + 0.05)  # too hard -> shrink\n    return best\n",
+   "label": "gen#8",
+   "reason": "This is an adaptive RINS: it fixes a random share of the integer variables where the incumbent and root LP agree, raises or lowers that share depending on whether each sub-MIP is solved quickly or times out, and restarts from every improving solution.",
+   "t_launch": 348.2,
+   "status": "ok",
+   "obj": 39694.1474739066,
+   "runtime": 54.24,
+   "error": null,
+   "improved_incumbent": false
+  },
+  {
+   "t": 348.3,
+   "decide_s": 54.6,
+   "kind": "code",
+   "code": "def heuristic(data, ctx, tools):\n    lp = ctx.get(\"root_lp\") or {}\n    inc = ctx.get(\"incumbent\")\n    best_obj = ctx.get(\"incumbent_obj\")\n    if inc is None:\n        st, obj, sol = tools.submip(time_limit=min(40, tools.time_left() - 5), emphasis_feasibility=True)\n        return sol\n    rng = tools.rng\n    ivars = tools.int_vars\n    cur = {v: inc[v] for v in ivars if v in inc}\n    best = None\n    k = 25\n    p = 0.6\n    while tools.time_left() > 10:\n        tl = min(16, tools.time_left() - 6)\n        if tl < 4:\n            break\n        bins = [v for v, x in cur.items() if abs(x) < 1e-6 or abs(x - 1) < 1e-6]\n        row = {}\n        n1 = 0\n        for v in bins:\n            if cur[v] > 0.5:\n                row[v] = -1.0\n                n1 += 1\n            else:\n                row[v] = 1.0\n        extra = [(row, \"<=\", k - n1)] if row else None\n        fix = {}\n        for v, x in cur.items():\n            l = lp.get(v)\n            if l is not None and abs(l - x) < 1e-6 and rng.random() < p:\n                fix[v] = round(x)\n        st, obj, sol = tools.submip(fix=fix, time_limit=tl, cutoff=best_obj - 1e-6,\n                                    extra_constraints=extra)\n        s = str(st).lower()\n        if sol is not None and obj is not None and obj < best_obj - 1e-6:\n            best_obj, best = obj, sol\n            cur = {v: sol[v] for v in ivars if v in sol}\n        elif \"infeas\" in s or \"optimal\" in s:\n            k = min(200, int(k * 1.6))\n            p = max(0.2, p - 0.15)\n        else:\n            k = max(8, int(k * 0.7))\n            p = min(0.9, p + 0.1)\n    return best\n",
+   "label": "gen#9",
+   "reason": "This combines local branching with a RINS-style partial fix: it keeps the sub-MIP within a Hamming ball of radius k around the incumbent on 0/1 variables, randomly fixes most variables where the LP and incumbent agree, and adapts k and the fixing rate to how each sub-MIP ends.",
+   "t_launch": 402.8,
+   "status": "ok",
+   "obj": 39563.8338694366,
+   "runtime": 54.16,
+   "error": null,
+   "improved_incumbent": true
+  },
+  {
+   "t": 402.9,
+   "decide_s": 54.5,
+   "kind": "code",
+   "code": "def heuristic(data, ctx, tools):\n    import re, collections\n    inc = ctx.get(\"incumbent\")\n    best_obj = ctx.get(\"incumbent_obj\")\n    if inc is None:\n        st, obj, sol = tools.submip(time_limit=min(40, tools.time_left() - 5), emphasis_feasibility=True)\n        return sol\n    rng = tools.rng\n    ivars = [v for v in tools.int_vars if v in inc]\n    cur = {v: inc[v] for v in ivars}\n    # build groupings by name tokens\n    toks = {v: re.split(r\"[_\\[\\],()#.]+\", v) for v in ivars}\n    groupings = []\n    maxlen = max(len(t) for t in toks.values())\n    for pos in range(maxlen):\n        g = collections.defaultdict(list)\n        for v, t in toks.items():\n            if pos < len(t) and t[pos] != \"\":\n                g[t[pos]].append(v)\n        if 3 <= len(g) <= len(ivars) // 2:\n            groupings.append(list(g.values()))\n    n = len(ivars)\n    frac = 0.15\n    best = None\n    while tools.time_left() > 10:\n        tl = min(15, tools.time_left() - 6)\n        if tl < 4:\n            break\n        free = set()\n        target = int(frac * n)\n        if groupings and rng.random() < 0.75:\n            groups = rng.choice(groupings)\n            order = list(range(len(groups)))\n            rng.shuffle(order)\n            for gi in order:\n                if len(free) >= target:\n                    break\n                free.update(groups[gi])\n        else:\n            # contiguous block in variable order\n            start = rng.randrange(n)\n            for i in range(target):\n                free.add(ivars[(start + i) % n])\n        fix = {v: round(x) for v, x in cur.items() if v not in free}\n        st, obj, sol = tools.submip(fix=fix, time_limit=tl, cutoff=best_obj - 1e-6)\n        s = str(st).lower()\n        if sol is not None and obj is not None and obj < best_obj - 1e-6:\n            best_obj, best = obj, sol\n            cur = {v: sol[v] for v in ivars if v in sol}\n        elif \"infeas\" in s or \"optimal\" in s:\n            frac = min(0.6, frac * 1.4)\n        else:\n            frac = max(0.04, frac * 0.7)\n    return best\n",
+   "label": "gen#10",
+   "reason": "e.g., everything for one facility or period), and fixes everything else at the incumbent. Unlike the earlier root-LP-guided rounds (RINS-like, then local branching), the neighbourhood is chosen without the LP solution, and its size adapts to whether each sub-MIP proved infeasible or ran out of time.",
+   "t_launch": 457.4,
+   "status": "killed",
+   "obj": null,
+   "runtime": null,
+   "error": "timeout or solve finished",
+   "improved_incumbent": false
+  },
+  {
+   "t": 457.4,
+   "decide_s": 163.8,
+   "kind": "code",
+   "code": "def heuristic(data, ctx, tools):\n    lp = ctx.get(\"root_lp\") or {}\n    inc = ctx.get(\"incumbent\")\n    best_obj = ctx.get(\"incumbent_obj\")\n    if inc is None:\n        st, obj, sol = tools.submip(time_limit=min(40, tools.time_left() - 5), emphasis_feasibility=True)\n        return sol\n    rng = tools.rng\n    ivars = [v for v in tools.int_vars if v in inc]\n    n = len(ivars)\n    cur = {v: inc[v] for v in ivars}\n    best = None\n    w = 3\n    blockfrac = 0.05\n    while tools.time_left() > 10:\n        tl = min(15, tools.time_left() - 6)\n        if tl < 4:\n            break\n        free = set()\n        dis = [i for i, v in enumerate(ivars)\n               if v in lp and abs(lp[v] - cur[v]) > 1e-5]\n        rng.shuffle(dis)\n        cap = int(0.35 * n)\n        for i in dis:\n            if len(free) >= cap:\n                break\n            for j in range(i - w, i + w + 1):\n                free.add(ivars[j % n])\n        start = rng.randrange(n)\n        for i in range(int(blockfrac * n)):\n            free.add(ivars[(start + i) % n])\n        fix = {v: round(x) for v, x in cur.items() if v not in free}\n        st, obj, sol = tools.submip(fix=fix, time_limit=tl, cutoff=best_obj - 1e-6)\n        s = str(st).lower()\n        if sol is not None and obj is not None and obj < best_obj - 1e-6:\n            best_obj, best = obj, sol\n            cur = {v: sol[v] for v in ivars if v in sol}\n        elif \"infeas\" in s or \"optimal\" in s:\n            w = min(40, w * 2 + 1)\n            blockfrac = min(0.3, blockfrac * 1.5)\n        else:\n            w = max(0, w // 2)\n            blockfrac = max(0.01, blockfrac * 0.6)\n    return best\n",
+   "label": "gen#11",
+   "reason": "ariables where the incumbent disagrees with the root LP, plus contiguous index windows around those variables, which picks up likely structural neighbours. It also frees one random block and fixes everything else. The previous attempt's `re` import is avoided because `re` is not on the allowed list.",
+   "t_launch": 621.3,
+   "status": "ok",
+   "obj": 39562.8121465576,
+   "runtime": 52.66,
+   "error": null,
+   "improved_incumbent": true
+  },
+  {
+   "t": 621.3,
+   "decide_s": 53.2,
+   "kind": "code",
+   "code": "def heuristic(data, ctx, tools):\n    import time\n    t0 = time.time()\n    budget = min(ctx.get(\"time_limit\", 60), tools.time_left()) - 8\n    lp = ctx.get(\"root_lp\") or {}\n    inc = ctx.get(\"incumbent\")\n    best_obj = ctx.get(\"incumbent_obj\")\n    if inc is None:\n        st, obj, sol = tools.submip(time_limit=max(5, budget), emphasis_feasibility=True)\n        return sol\n    rng = tools.rng\n    ivars = [v for v in tools.int_vars if v in inc]\n    cur = {v: round(inc[v]) for v in ivars}\n    best = None\n    k = 30\n    pfree = 0.03\n    def left():\n        return budget - (time.time() - t0)\n    while left() > 6:\n        tl = min(14, left() - 2)\n        if tl < 4:\n            break\n        dis = set(v for v in ivars if v in lp and abs(lp[v] - cur[v]) > 1e-5)\n        free = set(dis)\n        for v in ivars:\n            if v not in free and rng.random() < pfree:\n                free.add(v)\n        fix = {v: x for v, x in cur.items() if v not in free}\n        # local branching on free 0/1 vars\n        coef = {}\n        rhs = k\n        for v in free:\n            x = cur[v]\n            if x == 0:\n                coef[v] = 1.0\n            elif x == 1:\n                coef[v] = -1.0\n                rhs -= 1\n        extra = [(coef, \"<=\", rhs)] if coef else None\n        try:\n            st, obj, sol = tools.submip(fix=fix, time_limit=tl, extra_constraints=extra,\n                                        cutoff=best_obj - 1e-6)\n        except Exception:\n            break\n        s = str(st).lower()\n        if sol is not None and obj is not None and obj < best_obj - 1e-6:\n            best_obj, best = obj, sol\n            cur = {v: round(sol[v]) for v in ivars if v in sol}\n        elif \"infeas\" in s or \"optimal\" in s:\n            k = min(400, int(k * 1.6) + 1)\n            pfree = min(0.25, pfree * 1.5)\n        else:\n            k = max(8, int(k * 0.7))\n            pfree = max(0.005, pfree * 0.6)\n    return best\n",
+   "label": "gen#12",
+   "reason": "o RINS combined with local branching: it fixes the integer variables where the incumbent agrees with the root LP plus a random shell, frees the rest, and caps the Hamming distance from the incumbent with a soft-binary local-branching row. The neighborhood size adapts based on each sub-MIP's outcome.",
+   "t_launch": 674.5,
+   "status": "no_solution",
+   "obj": null,
+   "runtime": 48.35,
+   "error": null,
+   "improved_incumbent": false
+  },
+  {
+   "t": 674.6,
+   "decide_s": 48.8,
+   "kind": "code",
+   "code": "def heuristic(data, ctx, tools):\n    import time\n    t0 = time.time()\n    budget = min(ctx.get(\"time_limit\", 60), tools.time_left()) - 6\n    lp = ctx.get(\"root_lp\") or {}\n    inc = ctx.get(\"incumbent\")\n    best_obj = ctx.get(\"incumbent_obj\")\n    if inc is None:\n        st, obj, sol = tools.submip(time_limit=max(5, budget), emphasis_feasibility=True)\n        return sol\n    rng = tools.rng\n    ivars = [v for v in tools.int_vars if v in inc]\n    cur = {v: round(inc[v]) for v in ivars}\n    best = None\n    unfix = 0.10\n    def left():\n        return budget - (time.time() - t0)\n    while left() > 6:\n        tl = min(20, left() - 2)\n        if tl < 4:\n            break\n        agree = [v for v in ivars if v in lp and abs(lp[v] - cur[v]) < 1e-6]\n        fix = {}\n        for v in agree:\n            if rng.random() >= unfix:\n                fix[v] = cur[v]\n        try:\n            st, obj, sol = tools.submip(fix=fix, time_limit=tl, cutoff=best_obj - 1e-6)\n        except Exception:\n            break\n        s = str(st).lower()\n        if sol is not None and obj is not None and obj < best_obj - 1e-6:\n            best_obj, best = obj, sol\n            cur = {v: round(sol[v]) for v in ivars if v in sol}\n        elif \"infeas\" in s or \"optimal\" in s:\n            unfix = min(0.6, unfix * 1.7)\n        else:\n            unfix = max(0.02, unfix * 0.5)\n    return best\n",
+   "label": "gen#13",
+   "reason": "This is plain RINS: fix every integer variable where the incumbent agrees with the root LP, unfix a random subset of those agreeing variables, and adapt that subset size depending on whether each sub-MIP is solved quickly or times out.",
+   "t_launch": 723.4,
+   "status": "no_solution",
+   "obj": null,
+   "runtime": 52.15,
+   "error": null,
+   "improved_incumbent": false
+  },
+  {
+   "t": 723.4,
+   "decide_s": 52.4,
+   "kind": "code",
+   "code": "def heuristic(data, ctx, tools):\n    import time\n    t0 = time.time()\n    budget = min(ctx.get(\"time_limit\", 60), tools.time_left()) - 6\n    lp = ctx.get(\"root_lp\") or {}\n    inc = ctx.get(\"incumbent\")\n    best_obj = ctx.get(\"incumbent_obj\")\n    if inc is None:\n        st, obj, sol = tools.submip(time_limit=max(5, budget), emphasis_feasibility=True)\n        return sol\n    rng = tools.rng\n    ivars = [v for v in tools.int_vars if v in inc]\n    n = len(ivars)\n    if n == 0:\n        return None\n    cur = {v: round(inc[v]) for v in ivars}\n    frac = set(v for v in ivars if v in lp and abs(lp[v] - round(lp[v])) > 1e-6)\n    best = None\n    w = max(50, int(0.12 * n))\n    def left():\n        return budget - (time.time() - t0)\n    while left() > 6:\n        tl = min(13, left() - 2)\n        if tl < 4:\n            break\n        start = rng.randrange(n)\n        free = set(ivars[(start + i) % n] for i in range(min(w, n)))\n        free |= frac\n        fix = {v: x for v, x in cur.items() if v not in free}\n        try:\n            st, obj, sol = tools.submip(fix=fix, time_limit=tl, cutoff=best_obj - 1e-6)\n        except Exception:\n            break\n        s = str(st).lower()\n        if sol is not None and obj is not None and obj < best_obj - 1e-6:\n            best_obj, best = obj, sol\n            cur = {v: round(sol[v]) for v in ivars if v in sol}\n        elif \"infeas\" in s or \"optimal\" in s:\n            w = min(n, int(w * 1.6))\n        else:\n            w = max(30, int(w * 0.6))\n    return best\n",
+   "label": "gen#14",
+   "reason": "random contiguous block of integer variables in model order (which often matches the structure, such as time periods or facilities) plus the root-LP-fractional variables, fixes everything else to the incumbent, and solves a short sub-MIP with a cutoff, adapting the block size to how each round ends.",
+   "t_launch": 775.9,
+   "status": "ok",
+   "obj": 39532.7469734386,
+   "runtime": 52.16,
+   "error": null,
+   "improved_incumbent": true
+  },
+  {
+   "t": 775.9,
+   "decide_s": 52.4,
+   "kind": "code",
+   "code": "def heuristic(data, ctx, tools):\n    import time\n    t0 = time.time()\n    budget = min(ctx.get(\"time_limit\", 60), tools.time_left()) - 5\n    lp = ctx.get(\"root_lp\") or {}\n    inc = ctx.get(\"incumbent\")\n    best_obj = ctx.get(\"incumbent_obj\")\n    if inc is None:\n        st, obj, sol = tools.submip(time_limit=max(5, budget), emphasis_feasibility=True)\n        return sol\n    rng = tools.rng\n    ivars = [v for v in tools.int_vars if v in inc]\n    cur = {v: round(inc[v]) for v in ivars}\n    best = None\n    k = 20\n    fixfrac = 0.5\n    def left():\n        return budget - (time.time() - t0)\n    while left() > 6:\n        tl = min(22, left() - 1.5)\n        if tl < 4:\n            break\n        coefs = {}\n        rhs = k\n        fix = {}\n        for v in ivars:\n            x = cur[v]\n            lv = lp.get(v)\n            if lv is not None and abs(lv - x) < 1e-6 and rng.random() < fixfrac:\n                fix[v] = x\n                continue\n            if x == 0 and (lv is None or -1e-6 <= lv <= 1 + 1e-6):\n                coefs[v] = 1.0\n            elif x == 1 and (lv is None or -1e-6 <= lv <= 1 + 1e-6):\n                coefs[v] = -1.0\n                rhs -= 1\n        extra = [(coefs, \"<=\", rhs)] if coefs else None\n        try:\n            st, obj, sol = tools.submip(fix=fix, time_limit=tl, extra_constraints=extra,\n                                        cutoff=best_obj - 1e-6)\n        except Exception:\n            break\n        s = str(st).lower()\n        if sol is not None and obj is not None and obj < best_obj - 1e-6:\n            best_obj, best = obj, sol\n            cur = {v: round(sol[v]) for v in ivars if v in sol}\n        elif \"infeas\" in s or \"optimal\" in s:\n            k = int(k * 1.8) + 5\n            fixfrac = max(0.2, fixfrac - 0.15)\n        else:\n            k = max(8, int(k * 0.6))\n            fixfrac = min(0.8, fixfrac + 0.1)\n    return best\n",
+   "label": "gen#15",
+   "reason": "This runs local branching around the incumbent instead of RINS or window fixing: a Hamming-distance constraint limits how many 0/1 variables may flip, part of the variables where the LP and incumbent agree are fixed, and the neighbourhood size adapts between sub-MIP calls.",
+   "t_launch": 828.3,
+   "status": "ok",
+   "obj": 39560.1927164756,
+   "runtime": 53.73,
+   "error": null,
+   "improved_incumbent": false
+  },
+  {
+   "t": 828.4,
+   "decide_s": 54.1,
+   "kind": "code",
+   "code": "def heuristic(data, ctx, tools):\n    import time\n    t0 = time.time()\n    budget = min(ctx.get(\"time_limit\", 60), tools.time_left()) - 4\n    lp = ctx.get(\"root_lp\") or {}\n    inc = ctx.get(\"incumbent\")\n    best_obj = ctx.get(\"incumbent_obj\")\n    if inc is None or best_obj is None:\n        if budget < 3:\n            return None\n        st, obj, sol = tools.submip(time_limit=max(2, budget), emphasis_feasibility=True)\n        return sol\n    rng = tools.rng\n    ivars = [v for v in tools.int_vars if v in inc]\n    cur = {v: round(inc[v]) for v in ivars}\n    best = None\n    relax = 0.15  # fraction of agreeing vars additionally freed\n    def left():\n        return budget - (time.time() - t0)\n    while left() > 4:\n        tl = min(12, left() - 1)\n        if tl < 3:\n            break\n        fix = {}\n        for v in ivars:\n            x = cur[v]\n            lv = lp.get(v)\n            if lv is not None and abs(lv - x) < 1e-6 and rng.random() >= relax:\n                fix[v] = x\n        try:\n            st, obj, sol = tools.submip(fix=fix, time_limit=tl, cutoff=best_obj - 1e-6)\n        except Exception:\n            break\n        s = str(st).lower()\n        if sol is not None and obj is not None and obj < best_obj - 1e-6:\n            best_obj, best = obj, sol\n            cur = {v: round(sol[v]) for v in ivars if v in sol}\n        elif \"infeas\" in s or \"optimal\" in s:\n            relax = min(0.6, relax + 0.12)\n        else:\n            relax = max(0.03, relax * 0.6)\n    return best\n",
+   "label": "gen#16",
+   "reason": "This heuristic runs RINS-style sub-MIPs: it fixes integer variables where the incumbent agrees with the root LP, frees a random share of them, adapts that share between rounds, and runs short sub-MIPs to fit the roughly one minute that remains.",
+   "t_launch": 882.4,
+   "status": "killed",
+   "obj": null,
+   "runtime": null,
+   "error": "timeout or solve finished",
+   "improved_incumbent": false
+  }
+ ],
+ "llm": {
+  "backend": "openai_compat",
+  "model": "aws/claude5_5_opus",
+  "calls": 16,
+  "input_tokens": 47164,
+  "output_tokens": 19234,
+  "latency_s": 245.7
+ }
+}

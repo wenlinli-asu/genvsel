@@ -1,0 +1,177 @@
+{
+ "stem": "instances/sc_hard/setcover_001",
+ "arm": "A5",
+ "seed": 0,
+ "time_limit": 300.0,
+ "heur_time": 30.0,
+ "wall": 300.0,
+ "status": "timelimit",
+ "primal": 391.0,
+ "dual": 359.32023181535374,
+ "gap": 0.0881658347613606,
+ "nodes": 13491,
+ "solve_time": 300.000869,
+ "root_lp_t": 0.38,
+ "root_lp_obj": 323.563228889669,
+ "improvements": [
+  [
+   0.22,
+   2996.0,
+   "scip"
+  ],
+  [
+   0.38,
+   1706.0,
+   "scip"
+  ],
+  [
+   0.38,
+   1699.0000000000014,
+   "scip"
+  ],
+  [
+   0.38,
+   1692.0000000000014,
+   "scip"
+  ],
+  [
+   0.38,
+   446.00000000000136,
+   "scip"
+  ],
+  [
+   2.1,
+   438.0,
+   "scip"
+  ],
+  [
+   6.7,
+   409.0,
+   "scip"
+  ],
+  [
+   16.57,
+   401.0,
+   "scip"
+  ],
+  [
+   39.91,
+   396.0,
+   "scip"
+  ],
+  [
+   90.03,
+   391.0,
+   "gen#2"
+  ]
+ ],
+ "injections": [
+  {
+   "t": 90.03,
+   "label": "gen#2",
+   "obj": 391.0,
+   "accepted": true
+  }
+ ],
+ "history": [
+  {
+   "t": 0.4,
+   "decide_s": 18.0,
+   "kind": "code",
+   "code": "def heuristic(data, ctx, tools):\n    import heapq, time\n    t0 = time.time()\n    tl = ctx['time_limit']\n    cost = list(data['set_cost'])\n    cov = data['element_covered_by']\n    m = len(cost); n = len(cov)\n    name = {}\n    for v in tools.int_vars:\n        try:\n            name[int(v.rsplit('_', 1)[1])] = v\n        except Exception:\n            pass\n    if len(name) != m:\n        name = {j: tools.int_vars[j] for j in range(m)}\n    sets = [[] for _ in range(m)]\n    for e, lst in enumerate(cov):\n        for j in lst:\n            sets[j].append(e)\n    lp = ctx.get('root_lp') or {}\n    lpv = [lp.get(name[j], 0.0) for j in range(m)]\n    rng = tools.rng\n\n    def prune(sel):\n        cnt = [0] * n\n        for j in sel:\n            for e in sets[j]:\n                cnt[e] += 1\n        for j in sorted(sel, key=lambda j: -cost[j]):\n            if all(cnt[e] >= 2 for e in sets[j]):\n                sel.discard(j)\n                for e in sets[j]:\n                    cnt[e] -= 1\n        return sel\n\n    def greedy(w):\n        covered = [False] * n\n        left = n\n        sel = set()\n        heap = [(w[j] / max(1, len(sets[j])), j) for j in range(m) if sets[j]]\n        heapq.heapify(heap)\n        while left > 0 and heap:\n            s, j = heapq.heappop(heap)\n            if j in sel:\n                continue\n            nc = sum(1 for e in sets[j] if not covered[e])\n            if nc == 0:\n                continue\n            ns = w[j] / nc\n            if heap and ns > heap[0][0] + 1e-12:\n                heapq.heappush(heap, (ns, j)); continue\n            sel.add(j)\n            for e in sets[j]:\n                if not covered[e]:\n                    covered[e] = True; left -= 1\n        return prune(sel)\n\n    best = None; bobj = float('inf')\n    inc = ctx.get('incumbent')\n    if inc:\n        best = set(j for j in range(m) if inc.get(name[j], 0) > 0.5)\n        best = prune(best)\n        bobj = sum(cost[j] for j in best)\n    it = 0\n    while time.time() - t0 < min(6, tl * 0.25):\n        if it == 0:\n            w = cost[:]\n        elif it == 1:\n            w = [cost[j] * (1.05 - lpv[j]) for j in range(m)]\n        else:\n            a = rng.random()\n            w = [cost[j] * (1.0 - a * lpv[j] + 0.05) * (1 + 0.3 * rng.random()) for j in range(m)]\n        sel = greedy(w)\n        o = sum(cost[j] for j in sel)\n        if o < bobj - 1e-9:\n            bobj = o; best = sel\n        it += 1\n\n    def asg(sel):\n        return {name[j]: (1.0 if j in sel else 0.0) for j in range(m)}\n\n    # RINS sub-MIP\n    rem = tl - (time.time() - t0) - 3\n    if rem > 3 and best is not None:\n        fix = {}\n        for j in range(m):\n            b = 1.0 if j in best else 0.0\n            if lp and abs(lpv[j] - b) < 1e-6:\n                fix[name[j]] = b\n        try:\n            st, o, a = tools.submip(fix=fix, time_limit=rem, cutoff=bobj - 1e-6)\n            if a is not None and o is not None and o < bobj - 1e-9:\n                return a\n        except Exception:\n            pass\n    return asg(best) if best is not None else None\n",
+   "label": "gen#1",
+   "reason": "The approach is RINS plus LP-guided greedy: build several randomized cost-effectiveness greedy covers, biased by the root LP and pruned for redundancy. Then run a sub-MIP that fixes every variable where the LP and the best cover agree, with a cutoff at the best known objective.",
+   "status": "ok",
+   "obj": 399.0,
+   "runtime": 27.1,
+   "error": null,
+   "improved_incumbent": false
+  },
+  {
+   "t": 45.7,
+   "decide_s": 16.6,
+   "kind": "code",
+   "code": "def heuristic(data, ctx, tools):\n    import time\n    cost = list(data['set_cost'])\n    cov = data['element_covered_by']\n    m = len(cost); n = len(cov)\n    name = {}\n    for v in tools.int_vars:\n        try:\n            name[int(v.rsplit('_', 1)[1])] = v\n        except Exception:\n            pass\n    if len(name) != m:\n        name = {j: tools.int_vars[j] for j in range(m)}\n    sets = [[] for _ in range(m)]\n    for e, lst in enumerate(cov):\n        for j in lst:\n            sets[j].append(e)\n    lp = ctx.get('root_lp') or {}\n    lpv = [lp.get(name[j], 0.0) for j in range(m)]\n    rng = tools.rng\n    inc = ctx.get('incumbent')\n    if not inc:\n        return None\n    best = set(j for j in range(m) if inc.get(name[j], 0) > 0.5)\n    bobj = sum(cost[j] for j in best)\n    best_assign = None\n    it = 0\n    while tools.time_left() > 4:\n        it += 1\n        fix = {}\n        if it % 2 == 1:\n            # region neighborhood: grow from random element\n            target = rng.randint(150, 300)\n            free = set()\n            frontier = [rng.randrange(n)]\n            seen_e = set(frontier)\n            while frontier and len(free) < target:\n                e = frontier.pop(rng.randrange(len(frontier)))\n                for j in cov[e]:\n                    if j not in free:\n                        free.add(j)\n                        for e2 in sets[j]:\n                            if e2 not in seen_e:\n                                seen_e.add(e2); frontier.append(e2)\n            for j in range(m):\n                if j not in free:\n                    fix[name[j]] = 1.0 if j in best else 0.0\n        else:\n            p = rng.uniform(0.4, 0.7)\n            for j in range(m):\n                if j in best:\n                    if rng.random() < p:\n                        fix[name[j]] = 1.0\n                else:\n                    if lpv[j] < 1e-6 and rng.random() > 0.15:\n                        fix[name[j]] = 0.0\n        tl = min(7.0, tools.time_left() - 2.5)\n        if tl < 1.5:\n            break\n        try:\n            st, o, a = tools.submip(fix=fix, time_limit=tl, cutoff=bobj - 0.5)\n        except Exception:\n            continue\n        if a is not None and o is not None and o < bobj - 1e-6:\n            bobj = o\n            best_assign = a\n            best = set(j for j in range(m) if a.get(name[j], 0) > 0.5)\n    if best_assign is not None:\n        return best_assign\n    return None\n",
+   "label": "gen#2",
+   "reason": "nd the incumbent (an LNS). Each round either (a) frees a connected region of overlapping sets grown from a random element, or (b) fixes a random part of the incumbent to 1 while keeping LP-supported sets free. Each sub-MIP uses a cutoff below the current best, so it only accepts strict improvements.",
+   "status": "ok",
+   "obj": 391.0,
+   "runtime": 27.41,
+   "error": null,
+   "improved_incumbent": true
+  },
+  {
+   "t": 90.0,
+   "decide_s": 14.3,
+   "kind": "code",
+   "code": "def heuristic(data, ctx, tools):\n    import time\n    cost = list(data['set_cost'])\n    cov = data['element_covered_by']\n    m = len(cost); n = len(cov)\n    name = {}\n    for v in tools.int_vars:\n        try:\n            name[int(v.rsplit('_', 1)[1])] = v\n        except Exception:\n            pass\n    if len(name) != m:\n        name = {j: tools.int_vars[j] for j in range(m)}\n    sets = [[] for _ in range(m)]\n    for e, lst in enumerate(cov):\n        for j in lst:\n            sets[j].append(e)\n    lp = ctx.get('root_lp') or {}\n    lpv = [lp.get(name[j], 0.0) for j in range(m)]\n    rng = tools.rng\n    inc = ctx.get('incumbent')\n    if not inc:\n        return None\n    best = set(j for j in range(m) if inc.get(name[j], 0) > 0.5)\n    bobj = sum(cost[j] for j in best)\n    best_assign = None\n    target = 250\n    it = 0\n    while tools.time_left() > 4:\n        it += 1\n        kind = it % 3\n        free = set()\n        if kind == 1:\n            frontier = [rng.randrange(n)]\n            seen_e = set(frontier)\n            while frontier and len(free) < target:\n                e = frontier.pop(rng.randrange(len(frontier)))\n                for j in cov[e]:\n                    if j not in free:\n                        free.add(j)\n                        for e2 in sets[j]:\n                            if e2 not in seen_e:\n                                seen_e.add(e2); frontier.append(e2)\n        elif kind == 2:\n            bl = list(best)\n            k = max(3, int(len(bl) * rng.uniform(0.25, 0.45)))\n            for j in rng.sample(bl, min(k, len(bl))):\n                free.add(j)\n            for j in range(m):\n                if j not in best and (lpv[j] > 1e-6 or rng.random() < target / (2.0 * m)):\n                    free.add(j)\n        else:\n            cnt = [0] * n\n            for j in best:\n                for e in sets[j]:\n                    cnt[e] += 1\n            sc = sorted(best, key=lambda j: -(cost[j] * (1 + rng.random()) /\n                        max(1, sum(1 for e in sets[j] if cnt[e] == 1))))\n            for j in sc:\n                if len(free) >= target:\n                    break\n                free.add(j)\n                es = sets[j]\n                for e in rng.sample(es, min(len(es), 6)):\n                    for j2 in cov[e]:\n                        free.add(j2)\n        fix = {name[j]: (1.0 if j in best else 0.0) for j in range(m) if j not in free}\n        tl = min(7.0, tools.time_left() - 2.5)\n        if tl < 1.5:\n            break\n        t1 = time.time()\n        try:\n            st, o, a = tools.submip(fix=fix, time_limit=tl, cutoff=bobj - 0.5)\n        except Exception:\n            continue\n        used = time.time() - t1\n        if a is not None and o is not None and o < bobj - 1e-6:\n            bobj = o\n            best_assign = a\n            best = set(j for j in range(m) if a.get(name[j], 0) > 0.5)\n        else:\n            if used < tl * 0.6:\n                target = min(600, int(target * 1.2))\n            else:\n                target = max(120, int(target * 0.85))\n    return best_assign\n",
+   "label": "gen#3",
+   "reason": "This continues the large-neighbourhood search that found 391, but adapts the neighbourhood size based on how each sub-MIP ends, and rotates between three neighbourhood types: region-growing, random fixing, and freeing the most expensive incumbent sets together with their competitors.",
+   "status": "no_solution",
+   "obj": null,
+   "runtime": 27.64,
+   "error": null,
+   "improved_incumbent": false
+  },
+  {
+   "t": 132.2,
+   "decide_s": 25.9,
+   "kind": "code",
+   "code": "def heuristic(data, ctx, tools):\n    import numpy as np, time\n    t0 = time.time()\n    cost = np.array(data['set_cost'], dtype=float)\n    cov = data['element_covered_by']\n    m = len(cost); n = len(cov)\n    name = {}\n    for v in tools.int_vars:\n        try: name[int(v.rsplit('_', 1)[1])] = v\n        except Exception: pass\n    if len(name) != m:\n        name = {j: tools.int_vars[j] for j in range(m)}\n    E = []; S = []\n    sets = [[] for _ in range(m)]\n    for e, lst in enumerate(cov):\n        for j in lst:\n            E.append(e); S.append(j); sets[j].append(e)\n    E = np.array(E); S = np.array(S)\n    inc = ctx.get('incumbent')\n    pool = []\n    best = None; bobj = float('inf')\n    if inc:\n        best = frozenset(j for j in range(m) if inc.get(name[j], 0) > 0.5)\n        bobj = float(cost[list(best)].sum()); pool.append((bobj, best))\n    lp = ctx.get('root_lp') or {}\n\n    def greedy(rc, rng):\n        x = np.zeros(m, dtype=bool)\n        x[rc < 0] = True\n        cnt = np.bincount(E, weights=x[S].astype(float), minlength=n)\n        w = cost * (1 + 0.1 * rng.random(m)) + 0.0\n        while True:\n            unc = cnt[E] < 0.5\n            if not unc.any(): break\n            nc = np.bincount(S[unc], minlength=m).astype(float)\n            sc = np.where(nc > 0, np.maximum(rc, 0) * 0.5 + 0.5 * w, np.inf) / np.maximum(nc, 1)\n            j = int(np.argmin(sc))\n            x[j] = True\n            for e in sets[j]: cnt[e] += 1\n        sel = sorted(np.nonzero(x)[0].tolist(), key=lambda j: -cost[j])\n        for j in sel:\n            if all(cnt[e] >= 2 for e in sets[j]):\n                x[j] = False\n                for e in sets[j]: cnt[e] -= 1\n        sol = frozenset(np.nonzero(x)[0].tolist())\n        return float(cost[list(sol)].sum()), sol\n\n    rng = np.random.default_rng(tools.rng.randrange(10**9))\n    u = np.zeros(n)\n    for e in range(n):\n        u[e] = min(cost[j] / len(sets[j]) for j in cov[e])\n    lam = 1.0; bestlb = -1e18; noimp = 0; it = 0\n    UB = bobj if bobj < float('inf') else 1.1 * cost.sum()\n    seen = set(s for _, s in pool)\n    while time.time() - t0 < 17 and tools.time_left() > 12:\n        it += 1\n        rc = cost - np.bincount(S, weights=u[E], minlength=m)\n        x = rc < 0\n        lb = u.sum() + rc[x].sum()\n        if lb > bestlb + 1e-6: bestlb = lb; noimp = 0\n        else:\n            noimp += 1\n            if noimp > 20: lam *= 0.5; noimp = 0\n        if it % 5 == 0:\n            o, sol = greedy(rc, rng)\n            if sol not in seen:\n                seen.add(sol); pool.append((o, sol))\n            if o < bobj: bobj = o; best = sol\n        g = 1 - np.bincount(E, weights=x[S].astype(float), minlength=n)\n        g[(u <= 0) & (g < 0)] = 0\n        nn = (g * g).sum()\n        if nn < 1e-9: break\n        u = np.maximum(0, u + lam * (1.05 * min(UB, bobj) - lb) / nn * g)\n        if lam < 1e-4: lam = 0.5\n    pool.sort(key=lambda t: t[0])\n    best_assign = None\n    if best is not None and (not inc or bobj < ctx.get('incumbent_obj', 1e18) - 1e-6):\n        best_assign = {name[j]: (1.0 if j in best else 0.0) for j in range(m)}\n    # merge top solutions\n    k = 8\n    while tools.time_left() > 4 and k <= len(pool) + 8:\n        free = set()\n        for _, s in pool[:k]: free |= s\n        for j in range(m):\n            if lp.get(name[j], 0.0) > 0.3: free.add(j)\n        fix = {name[j]: 0.0 for j in range(m) if j not in free}\n        tl = tools.time_left() - 2.5\n        if tl < 1.5: break\n        tl = min(tl, 9.0)\n        try:\n            st, o, a = tools.submip(fix=fix, time_limit=tl, cutoff=bobj - 0.5)\n        except Exception:\n            break\n        if a is not None and o is not None and o < bobj - 1e-6:\n            bobj = o; best_assign = a\n            best = frozenset(j for j in range(m) if a.get(name[j], 0) > 0.5)\n            pool.insert(0, (o, best))\n        k += 8\n    return best_assign\n",
+   "label": "gen#4",
+   "reason": "The previous sub-MIP neighborhoods stalled, so this run switches approach: Lagrangian subgradient optimization generates many diverse greedy covers (with redundant sets removed), and the best few are then merged into a small sub-MIP over the union of their sets.",
+   "status": "no_solution",
+   "obj": null,
+   "runtime": 27.56,
+   "error": null,
+   "improved_incumbent": false
+  },
+  {
+   "t": 185.9,
+   "decide_s": 28.8,
+   "kind": "code",
+   "code": "def heuristic(data, ctx, tools):\n    import numpy as np, time, math\n    t0 = time.time()\n    cost = np.array(data['set_cost'], dtype=float)\n    cov = data['element_covered_by']\n    m = len(cost); n = len(cov)\n    name = {}\n    for v in tools.int_vars:\n        try: name[int(v.rsplit('_', 1)[1])] = v\n        except Exception: pass\n    if len(name) != m:\n        name = {j: tools.int_vars[j] for j in range(m)}\n    A = np.zeros((n, m), dtype=bool)\n    for e, l in enumerate(cov):\n        A[e, list(l)] = True\n    Ai = A.astype(np.int32)\n    sidx = [np.nonzero(A[:, j])[0] for j in range(m)]\n    rng = np.random.default_rng(tools.rng.randrange(10**9))\n    inc = ctx.get('incumbent')\n    x = np.zeros(m, dtype=bool)\n    if inc:\n        for j in range(m):\n            if inc.get(name[j], 0) > 0.5: x[j] = True\n    cnt = Ai[:, x].sum(1)\n\n    def repair(x, cnt, tabu):\n        while True:\n            unc = np.nonzero(cnt == 0)[0]\n            if len(unc) == 0: break\n            g = Ai[unc].sum(0)\n            r = np.where(g > 0, cost * (1 + 0.15 * rng.random(m)) / np.maximum(g, 1), np.inf)\n            r2 = r.copy(); r2[tabu] = np.inf\n            if np.isfinite(r2).any(): r = r2\n            top = np.argsort(r)[:3]\n            top = [t for t in top if np.isfinite(r[t])]\n            j = int(top[0] if rng.random() < 0.6 else top[rng.integers(len(top))])\n            x[j] = True; cnt[sidx[j]] += 1\n        sel = np.nonzero(x)[0]\n        order = sel[np.argsort(-cost[sel] * (1 + 0.3 * rng.random(len(sel))))]\n        for j in order:\n            if cnt[sidx[j]].min() >= 2:\n                x[j] = False; cnt[sidx[j]] -= 1\n\n    if not x.any() or (cnt == 0).any():\n        repair(x, cnt, [])\n    cur = float(cost[x].sum())\n    best = x.copy(); bobj = cur\n    pool = {}\n    T = 3.0\n    LS_END = 21.0\n    it = 0\n    while time.time() - t0 < LS_END and tools.time_left() > 9:\n        it += 1\n        xs = x.copy(); cs = cnt.copy()\n        sel = np.nonzero(x)[0]\n        k = int(rng.choice([1, 2, 2, 3, 3, 4]))\n        k = min(k, len(sel))\n        p = cost[sel] + 1e-9; p = p / p.sum()\n        rem = rng.choice(sel, size=k, replace=False, p=p)\n        for j in rem:\n            x[j] = False; cnt[sidx[j]] -= 1\n        repair(x, cnt, list(rem))\n        o = float(cost[x].sum())\n        if o <= cur + 1e-9 or rng.random() < math.exp(-(o - cur) / max(T, 1e-3)):\n            cur = o\n            if o < bobj - 1e-9:\n                bobj = o; best = x.copy()\n            if o <= bobj + 8:\n                key = x.tobytes()\n                if key not in pool: pool[key] = (o, x.copy())\n        else:\n            x = xs; cnt = cs\n        el = (time.time() - t0) / LS_END\n        T = 3.0 * (1 - el) + 0.3\n        if it % 2000 == 0 and cur > bobj + 10:\n            x = best.copy(); cnt = Ai[:, x].sum(1); cur = bobj\n    incobj = ctx.get('incumbent_obj') or 1e18\n    best_assign = None\n    if bobj < incobj - 1e-6:\n        best_assign = {name[j]: (1.0 if best[j] else 0.0) for j in range(m)}\n    # final sub-MIP over union of good local optima + LP support\n    tl = tools.time_left() - 2.5\n    if tl > 2:\n        items = sorted(pool.values(), key=lambda t: t[0])[:20]\n        free = best.copy()\n        if inc:\n            for j in range(m):\n                if inc.get(name[j], 0) > 0.5: free[j] = True\n        for _, s in items: free |= s\n        lp = ctx.get('root_lp') or {}\n        for j in range(m):\n            if lp.get(name[j], 0.0) > 0.05: free[j] = True\n        fix = {name[j]: 0.0 for j in range(m) if not free[j]}\n        cut = min(bobj, incobj) - 0.5\n        try:\n            st, o, a = tools.submip(fix=fix, time_limit=min(tl, 8.0), cutoff=cut)\n            if a is not None and o is not None and o < min(bobj, incobj) - 1e-6:\n                best_assign = a\n        except Exception:\n            pass\n    return best_assign\n",
+   "label": "gen#5",
+   "reason": "is is a new approach because the previous LNS sub-MIPs stalled: a fast simulated-annealing destroy/repair local search (remove 1\u20134 sets, randomized greedy cost-ratio repair, redundancy pruning) on a dense coverage matrix, then one final sub-MIP restricted to the union of the best local optima found.",
+   "status": "no_solution",
+   "obj": null,
+   "runtime": 27.58,
+   "error": null,
+   "improved_incumbent": false
+  },
+  {
+   "t": 242.5,
+   "decide_s": 13.3,
+   "kind": "code",
+   "code": "def heuristic(data, ctx, tools):\n    import numpy as np, time\n    t0 = time.time()\n    cost = np.array(data['set_cost'], dtype=float)\n    m = len(cost)\n    name = {}\n    for v in tools.int_vars:\n        try: name[int(v.rsplit('_', 1)[1])] = v\n        except Exception: pass\n    if len(name) != m:\n        name = {j: tools.int_vars[j] for j in range(m)}\n    inc = ctx.get('incumbent')\n    if not inc:\n        return None\n    incobj = ctx.get('incumbent_obj') or float(sum(cost[j] for j in range(m) if inc.get(name[j], 0) > 0.5))\n    integral = bool(np.all(np.abs(cost - np.round(cost)) < 1e-9))\n    eps = 0.5 if integral else 1e-4\n    best_assign = None; bobj = incobj\n    cur = {name[j]: (1.0 if inc.get(name[j], 0) > 0.5 else 0.0) for j in range(m)}\n    for k in (12, 22):\n        tl = min(tools.time_left() - 2.0, 30 - (time.time() - t0) - 2.0)\n        if tl < 3: break\n        tl = min(tl, 14.0)\n        ones = [v for v, x in cur.items() if x > 0.5]\n        row = {}\n        rhs = float(k) - len(ones)\n        for v, x in cur.items():\n            row[v] = -1.0 if x > 0.5 else 1.0\n        # sum_{ones}(1-x) + sum_{zeros} x <= k  ->  -sum_ones x + sum_zeros x <= k - |ones|\n        try:\n            st, o, a = tools.submip(extra_constraints=[(row, \"<=\", rhs)],\n                                    time_limit=tl, cutoff=bobj - eps)\n        except Exception:\n            break\n        if a is not None and o is not None and o < bobj - 1e-6:\n            bobj = o; best_assign = a\n            cur = {name[j]: (1.0 if a.get(name[j], 0) > 0.5 else 0.0) for j in range(m)}\n    return best_assign\n",
+   "label": "gen#6",
+   "reason": "Since the earlier neighbourhood and local-search sub-MIPs stalled, this switches to local branching: each sub-MIP searches the full model but allows at most k flips away from the incumbent, starting with k=12 and then 22, and a cutoff forces it to find a strictly better cover.",
+   "status": "no_solution",
+   "obj": null,
+   "runtime": 25.72,
+   "error": null,
+   "improved_incumbent": false
+  },
+  {
+   "t": 281.9,
+   "decide_s": 9.9,
+   "kind": "code",
+   "code": "def heuristic(data, ctx, tools):\n    import numpy as np, time\n    cost = np.array(data['set_cost'], dtype=float)\n    m = len(cost)\n    name = {}\n    for v in tools.int_vars:\n        try: name[int(v.rsplit('_', 1)[1])] = v\n        except Exception: pass\n    if len(name) != m:\n        name = {j: tools.int_vars[j] for j in range(m)}\n    inc = ctx.get('incumbent'); lp = ctx.get('root_lp') or {}\n    if not inc:\n        return None\n    incobj = ctx.get('incumbent_obj') or 1e18\n    integral = bool(np.all(np.abs(cost - np.round(cost)) < 1e-9))\n    eps = 0.5 if integral else 1e-4\n    fix = {}\n    for j in range(m):\n        v = name[j]; xi = inc.get(v, 0) > 0.5; xl = lp.get(v, 0.0)\n        if xi and xl > 0.95:\n            fix[v] = 1.0\n        elif (not xi) and xl < 0.02:\n            fix[v] = 0.0\n    tl = tools.time_left() - 1.5\n    if tl < 1.5:\n        return None\n    try:\n        st, o, a = tools.submip(fix=fix, time_limit=min(tl, 25.0), cutoff=incobj - eps)\n    except Exception:\n        return None\n    if a is not None and o is not None and o < incobj - 1e-6:\n        return a\n    return None\n",
+   "label": "gen#7",
+   "reason": "This runs a single RINS-style sub-MIP that fixes the variables where the incumbent and the root LP agree (both near 1 or both near 0). The fixings leave a small neighbourhood with a strict cutoff below 391, which suits the roughly 18 seconds the solver has left.",
+   "status": "killed",
+   "obj": null,
+   "runtime": null,
+   "error": "timeout or solve finished",
+   "improved_incumbent": false
+  }
+ ],
+ "llm": {
+  "backend": "openai_compat",
+  "model": "aws/claude5_5_opus",
+  "calls": 7,
+  "input_tokens": 24973,
+  "output_tokens": 12992,
+  "latency_s": 126.9
+ }
+}

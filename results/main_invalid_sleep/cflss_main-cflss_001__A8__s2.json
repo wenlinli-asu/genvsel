@@ -1,0 +1,97 @@
+{
+ "stem": "instances/cflss_main/cflss_001",
+ "arm": "A8",
+ "seed": 2,
+ "time_limit": 900.0,
+ "pipeline": 1,
+ "slept_s": 1516.5,
+ "heur_time": 60.0,
+ "wall": 1612.6,
+ "status": "timelimit",
+ "primal": 41701.889246199185,
+ "dual": 39085.30994884348,
+ "gap": 0.0669453383069085,
+ "nodes": 1,
+ "solve_time": 1610.631827,
+ "root_lp_t": 1.91,
+ "root_lp_obj": 39009.435513734425,
+ "improvements": [
+  [
+   0.57,
+   75840.4723922137,
+   "scip"
+  ],
+  [
+   1.94,
+   53347.27830210505,
+   "scip"
+  ],
+  [
+   7.07,
+   51144.85702693502,
+   "scip"
+  ],
+  [
+   26.47,
+   49843.09631309707,
+   "scip"
+  ],
+  [
+   690.61,
+   45833.143738496,
+   "scip"
+  ],
+  [
+   692.91,
+   41701.889246199185,
+   "scip"
+  ]
+ ],
+ "injections": [],
+ "history": [
+  {
+   "t": 2.1,
+   "decide_s": 14.9,
+   "kind": "code",
+   "code": "def heuristic(data, ctx, tools):\n    lp = ctx.get(\"root_lp\") or {}\n    inc = ctx.get(\"incumbent\")\n    best_obj = ctx.get(\"incumbent_obj\")\n    nC = len(data[\"demand\"]); nF = len(data[\"capacity\"])\n    tc = data[\"transport_cost\"]\n    intset = set(tools.int_vars)\n    yn = lambda j: f\"y_{j}\"\n    xn = lambda i, j: f\"x_{i}_{j}\"\n    cur = {k: round(v) for k, v in inc.items()} if inc else None\n    best = None\n    rounds = [(0.01, 4), (0.001, 7), (1e-6, 12)]\n    for thr, knear in rounds:\n        if tools.time_left() < 5:\n            break\n        cand = set()\n        for j in range(nF):\n            if lp.get(yn(j), 0.0) > thr or (cur and cur.get(yn(j), 0) > 0.5):\n                cand.add(j)\n        if len(cand) < 3:\n            cand = set(range(nF))\n        fix = {}\n        for j in range(nF):\n            if j not in cand and yn(j) in intset:\n                fix[yn(j)] = 0\n        cl = sorted(cand)\n        for i in range(nC):\n            row = tc[i]\n            near = set(sorted(cl, key=lambda j: row[j])[:knear])\n            for j in range(nF):\n                v = xn(i, j)\n                if v not in intset:\n                    continue\n                keep = (j in near) or lp.get(v, 0.0) > 1e-6 or (cur and cur.get(v, 0) > 0.5)\n                if j not in cand or not keep:\n                    fix[v] = 0\n        tl = min(max(5, tools.time_left() / 2.0), tools.time_left() - 2)\n        if tl < 3:\n            break\n        st, obj, sol = tools.submip(fix=fix, cutoff=best_obj, time_limit=tl)\n        if sol is not None and (best_obj is None or obj < best_obj - 1e-9):\n            best_obj, best = obj, sol\n            cur = {k: round(sol[k]) for k in tools.int_vars}\n    return best\n",
+   "label": "gen#1",
+   "base": "rins",
+   "reason": "ent. It also forbids every assignment except those that are LP-positive, incumbent-used, or among each customer's few cheapest candidate facilities. Each sub-MIP is solved with the incumbent cutoff, and the run is chained with progressively wider candidate sets, re-centred on each new best solution.",
+   "t_launch": 17.0,
+   "status": "killed",
+   "obj": null,
+   "runtime": null,
+   "error": "timeout or solve finished",
+   "improved_incumbent": false
+  },
+  {
+   "t": 17.1,
+   "decide_s": 641.8,
+   "kind": "code",
+   "code": "def heuristic(data, ctx, tools):\n    import math\n    inc = ctx.get(\"incumbent\")\n    if not inc:\n        return None\n    lp = ctx.get(\"root_lp\") or {}\n    nC = len(data[\"demand\"]); nF = len(data[\"capacity\"])\n    fxy = data[\"facility_xy\"]; tc = data[\"transport_cost\"]\n    intset = set(tools.int_vars)\n    best_obj, best = ctx[\"incumbent_obj\"], None\n    cur = {k: round(v) for k, v in inc.items()}\n\n    def assign_of(sol):\n        a = [None] * nC\n        for i in range(nC):\n            for j in range(nF):\n                if sol.get(f\"x_{i}_{j}\", 0) > 0.5:\n                    a[i] = j; break\n        return a\n\n    asg = assign_of(cur)\n    fdist = [[math.dist(fxy[a], fxy[b]) for b in range(nF)] for a in range(nF)]\n    near_f = [sorted(range(nF), key=lambda b: fdist[a][b]) for a in range(nF)]\n    rng = tools.rng\n    it = 0\n    while tools.time_left() > 4:\n        it += 1\n        disagree = [j for j in range(nF)\n                    if abs(lp.get(f\"y_{j}\", 0.0) - cur.get(f\"y_{j}\", 0)) > 0.3]\n        if disagree and rng.random() < 0.5:\n            seed = rng.choice(disagree)\n        else:\n            seed = rng.randrange(nF)\n        size = rng.randint(10, 22)\n        F = set(near_f[seed][:size])\n        Cfree = [i for i in range(nC) if asg[i] in F]\n        Cset = set(Cfree)\n        fix = {}\n        for j in range(nF):\n            v = f\"y_{j}\"\n            if j not in F and v in intset:\n                fix[v] = cur.get(v, 0)\n        for i in range(nC):\n            if i in Cset:\n                row = tc[i]\n                allowed = set(sorted(F, key=lambda j: row[j])[:8]); allowed.add(asg[i])\n                for j in range(nF):\n                    v = f\"x_{i}_{j}\"\n                    if v in intset and j not in allowed:\n                        fix[v] = 0\n            else:\n                for j in range(nF):\n                    v = f\"x_{i}_{j}\"\n                    if v in intset:\n                        fix[v] = cur.get(v, 0)\n        tl = min(10, tools.time_left() - 2)\n        if tl < 2:\n            break\n        st, obj, sol = tools.submip(fix=fix, cutoff=best_obj, time_limit=tl)\n        if sol is not None and obj is not None and obj < best_obj - 1e-9:\n            best_obj, best = obj, sol\n            cur = {k: round(sol[k]) for k in tools.int_vars}\n            asg = assign_of(cur)\n    return best\n",
+   "label": "gen#2",
+   "base": "random_lns",
+   "reason": "es, each LNS round frees a spatial cluster: the 10\u201322 facilities nearest a seed site (often one where the root LP disagrees with the incumbent) plus the customers currently served by them; everything else is fixed to the incumbent, and the freed customers may only move among nearby freed facilities.",
+   "t_launch": 658.8,
+   "status": "killed",
+   "obj": null,
+   "runtime": null,
+   "error": "timeout or solve finished",
+   "improved_incumbent": false
+  },
+  {
+   "t": 659.0,
+   "decide_s": 951.7,
+   "status": "policy_error",
+   "error": "APIConnectionError: Connection error."
+  }
+ ],
+ "llm": {
+  "backend": "openai_compat",
+  "model": "aws/claude5_5_opus",
+  "calls": 2,
+  "input_tokens": 6319,
+  "output_tokens": 2999,
+  "latency_s": 30.0
+ }
+}

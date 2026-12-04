@@ -1,0 +1,913 @@
+{
+ "stem": "instances/cflss_main/cflss_000",
+ "arm": "A5",
+ "seed": 1,
+ "time_limit": 900.0,
+ "pipeline": 1,
+ "slept_s": -0.0,
+ "heur_time": 60.0,
+ "wall": 900.0,
+ "status": "timelimit",
+ "primal": 37312.47633522592,
+ "dual": 35842.13132247975,
+ "gap": 0.04102281193931084,
+ "nodes": 1519,
+ "solve_time": 900.000994,
+ "root_lp_t": 4.78,
+ "root_lp_obj": 35767.47984034381,
+ "improvements": [
+  [
+   0.95,
+   64737.1373392188,
+   "scip"
+  ],
+  [
+   4.91,
+   43923.209771372975,
+   "scip"
+  ],
+  [
+   8.04,
+   41781.83521704801,
+   "scip"
+  ],
+  [
+   46.72,
+   39116.1206066759,
+   "scip"
+  ],
+  [
+   76.69,
+   37326.25888399393,
+   "gen#1"
+  ],
+  [
+   380.71,
+   37312.47633522592,
+   "scip"
+  ]
+ ],
+ "injections": [
+  {
+   "t": 76.73,
+   "label": "gen#1",
+   "obj": 37326.258883994,
+   "accepted": true,
+   "via": "heur"
+  }
+ ],
+ "history": [
+  {
+   "t": 5.0,
+   "decide_s": 32.1,
+   "kind": "code",
+   "code": "import numpy as np, time\n\ndef heuristic(data, ctx, tools):\n    t0 = time.time()\n    c = np.array(data['transport_cost'], dtype=float)\n    d = np.array(data['demand'], dtype=float)\n    cap = np.array(data['capacity'], dtype=float)\n    f = np.array(data['fixed_cost'], dtype=float)\n    n, m = c.shape\n    lp = ctx.get('root_lp') or {}\n    inc = ctx.get('incumbent')\n\n    a = -np.ones(n, dtype=int)\n    if inc:\n        for i in range(n):\n            for j in range(m):\n                if inc.get(f\"x_{i}_{j}\", 0) > 0.5:\n                    a[i] = j; break\n    if (a < 0).any():\n        ylp = np.array([lp.get(f\"y_{j}\", 0.0) for j in range(m)])\n        order = np.argsort(-ylp)\n        res = cap.copy(); a[:] = -1\n        for i in np.argsort(-d):\n            sc = c[i] + (ylp < 0.5) * f / max(1, n / m)\n            for j in np.argsort(sc):\n                if res[j] >= d[i]:\n                    a[i] = j; res[j] -= d[i]; break\n        if (a < 0).any():\n            return None\n\n    def cost(a):\n        op = np.unique(a)\n        return f[op].sum() + c[np.arange(n), a].sum()\n\n    def loads(a):\n        return np.bincount(a, weights=d, minlength=m)\n\n    def local_search(a):\n        improved = True\n        while improved and time.time() - t0 < 25:\n            improved = False\n            load = loads(a); cnt = np.bincount(a, minlength=m)\n            # shift\n            for i in range(n):\n                j = a[i]\n                openm = cnt > 0\n                feas = (cap - load >= d[i]) & openm\n                feas[j] = False\n                if not feas.any(): continue\n                delta = c[i] - c[i, j]\n                delta = np.where(feas, delta, np.inf)\n                if cnt[j] == 1: delta = delta - f[j]\n                k = int(np.argmin(delta))\n                if delta[k] < -1e-9:\n                    a[i] = k; load[j] -= d[i]; load[k] += d[i]\n                    cnt[j] -= 1; cnt[k] += 1; improved = True\n            # swap\n            idx = np.arange(n)\n            for i in range(n):\n                j1 = a[i]\n                j2 = a\n                delta = c[i, j2] + c[idx, j1] - c[i, j1] - c[idx, j2]\n                res1 = cap[j1] - load[j1] + d[i] - d\n                res2 = cap[j2] - load[j2] + d - d[i]\n                ok = (j2 != j1) & (res1 >= 0) & (res2 >= 0)\n                delta = np.where(ok, delta, np.inf)\n                k = int(np.argmin(delta))\n                if delta[k] < -1e-9:\n                    jk = a[k]\n                    a[i] = jk; a[k] = j1\n                    load[j1] += d[k] - d[i]; load[jk] += d[i] - d[k]\n                    improved = True\n            # close\n            load = loads(a); cnt = np.bincount(a, minlength=m)\n            for j in np.where(cnt > 0)[0]:\n                if time.time() - t0 > 25: break\n                if cnt[j] == 0: continue\n                custs = np.where(a == j)[0]\n                res = cap - load; res[j] = -1\n                openm = (cnt > 0); openm[j] = False\n                newa = {}; delta = -f[j]; ok = True\n                for i in custs[np.argsort(-d[custs])]:\n                    feas = openm & (res >= d[i])\n                    if not feas.any(): ok = False; break\n                    k = int(np.argmin(np.where(feas, c[i], np.inf)))\n                    newa[i] = k; res[k] -= d[i]; delta += c[i, k] - c[i, j]\n                if ok and delta < -1e-9:\n                    for i, k in newa.items():\n                        a[i] = k\n                    load = loads(a); cnt = np.bincount(a, minlength=m)\n                    improved = True\n            # open\n            for j in np.where(cnt == 0)[0]:\n                if time.time() - t0 > 25: break\n                if cnt[j] > 0: continue\n                cur = c[np.arange(n), a]\n                sav = cur - c[:, j]\n                cand = np.where(sav > 0)[0]\n                cand = cand[np.argsort(-sav[cand])]\n                r = cap[j]; moved = []; delta = f[j]\n                cnt2 = cnt.copy()\n                for i in cand:\n                    if d[i] <= r:\n                        r -= d[i]; moved.append(i); delta -= sav[i]\n                        cnt2[a[i]] -= 1\n                        if cnt2[a[i]] == 0: delta -= f[a[i]]\n                if moved and delta < -1e-9:\n                    for i in moved: a[i] = j\n                    load = loads(a); cnt = np.bincount(a, minlength=m)\n                    improved = True\n        return a\n\n    a = local_search(a)\n    best_obj = cost(a)\n\n    def to_assign(a):\n        sol = {}\n        op = set(np.unique(a).tolist())\n        for j in range(m):\n            sol[f\"y_{j}\"] = 1 if j in op else 0\n        for i in range(n):\n            for j in range(m):\n                sol[f\"x_{i}_{j}\"] = 1 if a[i] == j else 0\n        return sol\n\n    best = to_assign(a)\n    if ctx.get('incumbent_obj') is not None and best_obj > ctx['incumbent_obj'] - 1e-6:\n        best_ret = best  # still return, harmless\n    # sub-MIP on restricted facility set\n    try:\n        tl = min(tools.time_left() - 5, 32)\n        if tl > 5:\n            ylp = np.array([lp.get(f\"y_{j}\", 0.0) for j in range(m)])\n            op = set(np.unique(a).tolist())\n            free = set(op)\n            for j in np.argsort(-ylp):\n                if len(free) >= len(op) + 15: break\n                free.add(int(j))\n            # add nearest closed facilities to open ones\n            fxy = np.array(data['facility_xy'], dtype=float)\n            for j in list(op):\n                dist = np.linalg.norm(fxy - fxy[j], axis=1)\n                for k in np.argsort(dist)[1:3]:\n                    free.add(int(k))\n            fix = {}\n            for j in range(m):\n                if j not in free:\n                    fix[f\"y_{j}\"] = 0\n                    for i in range(n):\n                        fix[f\"x_{i}_{j}\"] = 0\n            st, obj, sol = tools.submip(fix=fix, time_limit=tl, cutoff=best_obj - 1e-6)\n            if sol is not None and obj is not None and obj < best_obj - 1e-6:\n                return sol\n    except Exception:\n        pass\n    return best\n",
+   "label": "gen#1",
+   "reason": "s) and runs a fast numpy local search (customer shifts, customer swaps, facility close and open moves); it then spends the remaining time on a sub-MIP restricted to a promising facility subset, chosen from the improved solution plus high root-LP facilities, with a cutoff at the best known objective.",
+   "t_launch": 37.0,
+   "status": "ok",
+   "obj": 37326.258883994,
+   "runtime": 32.57,
+   "error": null,
+   "improved_incumbent": true
+  },
+  {
+   "t": 37.1,
+   "decide_s": 32.9,
+   "kind": "code",
+   "code": "import numpy as np, time\n\ndef heuristic(data, ctx, tools):\n    t0 = time.time()\n    TL = ctx.get('time_limit', 60)\n    c = np.array(data['transport_cost'], dtype=float)\n    d = np.array(data['demand'], dtype=float)\n    cap = np.array(data['capacity'], dtype=float)\n    f = np.array(data['fixed_cost'], dtype=float)\n    n, m = c.shape\n    lp = ctx.get('root_lp') or {}\n    inc = ctx.get('incumbent')\n    best_obj = ctx.get('incumbent_obj')\n    ylp = np.array([lp.get(f\"y_{j}\", 0.0) for j in range(m)])\n    xlp = np.zeros((n, m))\n    for i in range(n):\n        for j in range(m):\n            xlp[i, j] = lp.get(f\"x_{i}_{j}\", 0.0)\n\n    a = -np.ones(n, dtype=int)\n    if inc:\n        for i in range(n):\n            for j in range(m):\n                if inc.get(f\"x_{i}_{j}\", 0) > 0.5:\n                    a[i] = j; break\n    if (a < 0).any():\n        a = None\n\n    def cost(a):\n        return f[np.unique(a)].sum() + c[np.arange(n), a].sum()\n\n    def to_assign(a):\n        op = set(np.unique(a).tolist()); sol = {}\n        for j in range(m):\n            sol[f\"y_{j}\"] = 1 if j in op else 0\n        for i in range(n):\n            for j in range(m):\n                sol[f\"x_{i}_{j}\"] = 1 if a[i] == j else 0\n        return sol\n\n    def shift_ls(a):\n        a = a.copy()\n        load = np.bincount(a, weights=d, minlength=m); cnt = np.bincount(a, minlength=m)\n        imp = True\n        while imp and time.time() - t0 < 8:\n            imp = False\n            for i in range(n):\n                j = a[i]\n                feas = (cap - load >= d[i]) & (cnt > 0); feas[j] = False\n                if not feas.any(): continue\n                delta = np.where(feas, c[i] - c[i, j], np.inf)\n                if cnt[j] == 1: delta = delta - f[j]\n                k = int(np.argmin(delta))\n                if delta[k] < -1e-9:\n                    a[i] = k; load[j] -= d[i]; load[k] += d[i]; cnt[j] -= 1; cnt[k] += 1; imp = True\n        return a\n\n    best = None\n    if a is not None:\n        a = shift_ls(a)\n        o = cost(a)\n        if best_obj is None or o < best_obj - 1e-6:\n            best_obj = o; best = to_assign(a)\n\n    rounds = [(0.01, 12), (0.001, 20)]\n    for thr, K in rounds:\n        tl = min(TL - (time.time() - t0) - 4, tools.time_left() - 4)\n        if tl < 6: break\n        free = set(np.where(ylp > thr)[0].tolist())\n        if a is not None: free |= set(np.unique(a).tolist())\n        free = np.array(sorted(free))\n        fix = {}\n        for j in range(m):\n            if j not in set(free.tolist()):\n                fix[f\"y_{j}\"] = 0\n        for i in range(n):\n            keep = set(free[np.argsort(c[i, free])[:K]].tolist())\n            keep |= set(np.where(xlp[i] > 1e-4)[0].tolist())\n            if a is not None: keep.add(int(a[i]))\n            for j in range(m):\n                if j not in keep:\n                    fix[f\"x_{i}_{j}\"] = 0\n        try:\n            cut = best_obj - 1e-6 if best_obj is not None else None\n            st, obj, sol = tools.submip(fix=fix, time_limit=tl * (0.55 if thr == 0.01 else 0.95), cutoff=cut)\n        except Exception:\n            sol = None\n        if sol is not None and obj is not None and (best_obj is None or obj < best_obj - 1e-6):\n            best_obj = obj; best = sol\n            na = -np.ones(n, dtype=int)\n            for i in range(n):\n                for j in range(m):\n                    if sol.get(f\"x_{i}_{j}\", 0) > 0.5:\n                        na[i] = j; break\n            if not (na < 0).any():\n                a = na\n    return best\n",
+   "label": "gen#2",
+   "reason": "ristic builds a reduced sub-MIP around the incumbent and the root LP: it keeps facilities that are open in the incumbent or fractional in the LP, keeps for each customer only its cheapest candidate links plus any LP-supported or incumbent links, and runs a quick shift local search before each solve.",
+   "t_launch": 70.0,
+   "status": "ok",
+   "obj": 38027.797707413,
+   "runtime": 55.12,
+   "error": null,
+   "improved_incumbent": false
+  },
+  {
+   "t": 70.0,
+   "decide_s": 55.4,
+   "status": "policy_error",
+   "error": "RateLimitError: Error code: 429 - This project has exhausted its monthly budget and can't respond right now. Project budgets reset at the start of each month. If you manage this project, you can request a one-time usage limit increase. (Usage: 100.07% of the limit.)"
+  },
+  {
+   "t": 127.5,
+   "decide_s": 3.8,
+   "status": "policy_error",
+   "error": "RateLimitError: Error code: 429 - This project has exhausted its monthly budget and can't respond right now. Project budgets reset at the start of each month. If you manage this project, you can request a one-time usage limit increase. (Usage: 100.07% of the limit.)"
+  },
+  {
+   "t": 133.3,
+   "decide_s": 3.1,
+   "status": "policy_error",
+   "error": "RateLimitError: Error code: 429 - This project has exhausted its monthly budget and can't respond right now. Project budgets reset at the start of each month. If you manage this project, you can request a one-time usage limit increase. (Usage: 100.07% of the limit.)"
+  },
+  {
+   "t": 138.4,
+   "decide_s": 2.4,
+   "status": "policy_error",
+   "error": "RateLimitError: Error code: 429 - This project has exhausted its monthly budget and can't respond right now. Project budgets reset at the start of each month. If you manage this project, you can request a one-time usage limit increase. (Usage: 100.07% of the limit.)"
+  },
+  {
+   "t": 142.8,
+   "decide_s": 3.6,
+   "status": "policy_error",
+   "error": "RateLimitError: Error code: 429 - This project has exhausted its monthly budget and can't respond right now. Project budgets reset at the start of each month. If you manage this project, you can request a one-time usage limit increase. (Usage: 100.07% of the limit.)"
+  },
+  {
+   "t": 148.5,
+   "decide_s": 3.7,
+   "status": "policy_error",
+   "error": "RateLimitError: Error code: 429 - This project has exhausted its monthly budget and can't respond right now. Project budgets reset at the start of each month. If you manage this project, you can request a one-time usage limit increase. (Usage: 100.07% of the limit.)"
+  },
+  {
+   "t": 154.2,
+   "decide_s": 3.6,
+   "status": "policy_error",
+   "error": "RateLimitError: Error code: 429 - This project has exhausted its monthly budget and can't respond right now. Project budgets reset at the start of each month. If you manage this project, you can request a one-time usage limit increase. (Usage: 100.07% of the limit.)"
+  },
+  {
+   "t": 159.8,
+   "decide_s": 3.7,
+   "status": "policy_error",
+   "error": "RateLimitError: Error code: 429 - This project has exhausted its monthly budget and can't respond right now. Project budgets reset at the start of each month. If you manage this project, you can request a one-time usage limit increase. (Usage: 100.07% of the limit.)"
+  },
+  {
+   "t": 165.5,
+   "decide_s": 4.1,
+   "status": "policy_error",
+   "error": "RateLimitError: Error code: 429 - This project has exhausted its monthly budget and can't respond right now. Project budgets reset at the start of each month. If you manage this project, you can request a one-time usage limit increase. (Usage: 100.07% of the limit.)"
+  },
+  {
+   "t": 171.7,
+   "decide_s": 3.4,
+   "status": "policy_error",
+   "error": "RateLimitError: Error code: 429 - This project has exhausted its monthly budget and can't respond right now. Project budgets reset at the start of each month. If you manage this project, you can request a one-time usage limit increase. (Usage: 100.07% of the limit.)"
+  },
+  {
+   "t": 177.1,
+   "decide_s": 3.0,
+   "status": "policy_error",
+   "error": "RateLimitError: Error code: 429 - This project has exhausted its monthly budget and can't respond right now. Project budgets reset at the start of each month. If you manage this project, you can request a one-time usage limit increase. (Usage: 100.07% of the limit.)"
+  },
+  {
+   "t": 182.2,
+   "decide_s": 3.4,
+   "status": "policy_error",
+   "error": "RateLimitError: Error code: 429 - This project has exhausted its monthly budget and can't respond right now. Project budgets reset at the start of each month. If you manage this project, you can request a one-time usage limit increase. (Usage: 100.07% of the limit.)"
+  },
+  {
+   "t": 187.6,
+   "decide_s": 2.5,
+   "status": "policy_error",
+   "error": "RateLimitError: Error code: 429 - This project has exhausted its monthly budget and can't respond right now. Project budgets reset at the start of each month. If you manage this project, you can request a one-time usage limit increase. (Usage: 100.07% of the limit.)"
+  },
+  {
+   "t": 192.1,
+   "decide_s": 3.7,
+   "status": "policy_error",
+   "error": "RateLimitError: Error code: 429 - This project has exhausted its monthly budget and can't respond right now. Project budgets reset at the start of each month. If you manage this project, you can request a one-time usage limit increase. (Usage: 100.07% of the limit.)"
+  },
+  {
+   "t": 197.8,
+   "decide_s": 3.4,
+   "status": "policy_error",
+   "error": "RateLimitError: Error code: 429 - This project has exhausted its monthly budget and can't respond right now. Project budgets reset at the start of each month. If you manage this project, you can request a one-time usage limit increase. (Usage: 100.07% of the limit.)"
+  },
+  {
+   "t": 203.2,
+   "decide_s": 3.6,
+   "status": "policy_error",
+   "error": "RateLimitError: Error code: 429 - This project has exhausted its monthly budget and can't respond right now. Project budgets reset at the start of each month. If you manage this project, you can request a one-time usage limit increase. (Usage: 100.07% of the limit.)"
+  },
+  {
+   "t": 208.8,
+   "decide_s": 3.9,
+   "status": "policy_error",
+   "error": "RateLimitError: Error code: 429 - This project has exhausted its monthly budget and can't respond right now. Project budgets reset at the start of each month. If you manage this project, you can request a one-time usage limit increase. (Usage: 100.07% of the limit.)"
+  },
+  {
+   "t": 214.7,
+   "decide_s": 3.6,
+   "status": "policy_error",
+   "error": "RateLimitError: Error code: 429 - This project has exhausted its monthly budget and can't respond right now. Project budgets reset at the start of each month. If you manage this project, you can request a one-time usage limit increase. (Usage: 100.07% of the limit.)"
+  },
+  {
+   "t": 220.4,
+   "decide_s": 3.6,
+   "status": "policy_error",
+   "error": "RateLimitError: Error code: 429 - This project has exhausted its monthly budget and can't respond right now. Project budgets reset at the start of each month. If you manage this project, you can request a one-time usage limit increase. (Usage: 100.07% of the limit.)"
+  },
+  {
+   "t": 226.0,
+   "decide_s": 3.6,
+   "status": "policy_error",
+   "error": "RateLimitError: Error code: 429 - This project has exhausted its monthly budget and can't respond right now. Project budgets reset at the start of each month. If you manage this project, you can request a one-time usage limit increase. (Usage: 100.07% of the limit.)"
+  },
+  {
+   "t": 231.6,
+   "decide_s": 2.5,
+   "status": "policy_error",
+   "error": "RateLimitError: Error code: 429 - This project has exhausted its monthly budget and can't respond right now. Project budgets reset at the start of each month. If you manage this project, you can request a one-time usage limit increase. (Usage: 100.07% of the limit.)"
+  },
+  {
+   "t": 236.1,
+   "decide_s": 2.5,
+   "status": "policy_error",
+   "error": "RateLimitError: Error code: 429 - This project has exhausted its monthly budget and can't respond right now. Project budgets reset at the start of each month. If you manage this project, you can request a one-time usage limit increase. (Usage: 100.07% of the limit.)"
+  },
+  {
+   "t": 240.6,
+   "decide_s": 2.4,
+   "status": "policy_error",
+   "error": "RateLimitError: Error code: 429 - This project has exhausted its monthly budget and can't respond right now. Project budgets reset at the start of each month. If you manage this project, you can request a one-time usage limit increase. (Usage: 100.07% of the limit.)"
+  },
+  {
+   "t": 245.0,
+   "decide_s": 3.8,
+   "status": "policy_error",
+   "error": "RateLimitError: Error code: 429 - This project has exhausted its monthly budget and can't respond right now. Project budgets reset at the start of each month. If you manage this project, you can request a one-time usage limit increase. (Usage: 100.07% of the limit.)"
+  },
+  {
+   "t": 250.9,
+   "decide_s": 3.7,
+   "status": "policy_error",
+   "error": "RateLimitError: Error code: 429 - This project has exhausted its monthly budget and can't respond right now. Project budgets reset at the start of each month. If you manage this project, you can request a one-time usage limit increase. (Usage: 100.07% of the limit.)"
+  },
+  {
+   "t": 256.6,
+   "decide_s": 3.7,
+   "status": "policy_error",
+   "error": "RateLimitError: Error code: 429 - This project has exhausted its monthly budget and can't respond right now. Project budgets reset at the start of each month. If you manage this project, you can request a one-time usage limit increase. (Usage: 100.07% of the limit.)"
+  },
+  {
+   "t": 262.2,
+   "decide_s": 3.1,
+   "status": "policy_error",
+   "error": "RateLimitError: Error code: 429 - This project has exhausted its monthly budget and can't respond right now. Project budgets reset at the start of each month. If you manage this project, you can request a one-time usage limit increase. (Usage: 100.07% of the limit.)"
+  },
+  {
+   "t": 267.4,
+   "decide_s": 3.5,
+   "status": "policy_error",
+   "error": "RateLimitError: Error code: 429 - This project has exhausted its monthly budget and can't respond right now. Project budgets reset at the start of each month. If you manage this project, you can request a one-time usage limit increase. (Usage: 100.07% of the limit.)"
+  },
+  {
+   "t": 272.9,
+   "decide_s": 4.3,
+   "status": "policy_error",
+   "error": "RateLimitError: Error code: 429 - This project has exhausted its monthly budget and can't respond right now. Project budgets reset at the start of each month. If you manage this project, you can request a one-time usage limit increase. (Usage: 100.07% of the limit.)"
+  },
+  {
+   "t": 279.2,
+   "decide_s": 3.5,
+   "status": "policy_error",
+   "error": "RateLimitError: Error code: 429 - This project has exhausted its monthly budget and can't respond right now. Project budgets reset at the start of each month. If you manage this project, you can request a one-time usage limit increase. (Usage: 100.07% of the limit.)"
+  },
+  {
+   "t": 284.7,
+   "decide_s": 3.0,
+   "status": "policy_error",
+   "error": "RateLimitError: Error code: 429 - This project has exhausted its monthly budget and can't respond right now. Project budgets reset at the start of each month. If you manage this project, you can request a one-time usage limit increase. (Usage: 100.07% of the limit.)"
+  },
+  {
+   "t": 289.8,
+   "decide_s": 4.3,
+   "status": "policy_error",
+   "error": "RateLimitError: Error code: 429 - This project has exhausted its monthly budget and can't respond right now. Project budgets reset at the start of each month. If you manage this project, you can request a one-time usage limit increase. (Usage: 100.07% of the limit.)"
+  },
+  {
+   "t": 296.1,
+   "decide_s": 3.1,
+   "status": "policy_error",
+   "error": "RateLimitError: Error code: 429 - This project has exhausted its monthly budget and can't respond right now. Project budgets reset at the start of each month. If you manage this project, you can request a one-time usage limit increase. (Usage: 100.07% of the limit.)"
+  },
+  {
+   "t": 301.3,
+   "decide_s": 3.6,
+   "status": "policy_error",
+   "error": "RateLimitError: Error code: 429 - This project has exhausted its monthly budget and can't respond right now. Project budgets reset at the start of each month. If you manage this project, you can request a one-time usage limit increase. (Usage: 100.07% of the limit.)"
+  },
+  {
+   "t": 306.9,
+   "decide_s": 2.8,
+   "status": "policy_error",
+   "error": "RateLimitError: Error code: 429 - This project has exhausted its monthly budget and can't respond right now. Project budgets reset at the start of each month. If you manage this project, you can request a one-time usage limit increase. (Usage: 100.07% of the limit.)"
+  },
+  {
+   "t": 311.8,
+   "decide_s": 2.9,
+   "status": "policy_error",
+   "error": "RateLimitError: Error code: 429 - This project has exhausted its monthly budget and can't respond right now. Project budgets reset at the start of each month. If you manage this project, you can request a one-time usage limit increase. (Usage: 100.07% of the limit.)"
+  },
+  {
+   "t": 316.7,
+   "decide_s": 4.3,
+   "status": "policy_error",
+   "error": "RateLimitError: Error code: 429 - This project has exhausted its monthly budget and can't respond right now. Project budgets reset at the start of each month. If you manage this project, you can request a one-time usage limit increase. (Usage: 100.07% of the limit.)"
+  },
+  {
+   "t": 323.0,
+   "decide_s": 2.4,
+   "status": "policy_error",
+   "error": "RateLimitError: Error code: 429 - This project has exhausted its monthly budget and can't respond right now. Project budgets reset at the start of each month. If you manage this project, you can request a one-time usage limit increase. (Usage: 100.07% of the limit.)"
+  },
+  {
+   "t": 327.4,
+   "decide_s": 3.0,
+   "status": "policy_error",
+   "error": "RateLimitError: Error code: 429 - This project has exhausted its monthly budget and can't respond right now. Project budgets reset at the start of each month. If you manage this project, you can request a one-time usage limit increase. (Usage: 100.07% of the limit.)"
+  },
+  {
+   "t": 332.4,
+   "decide_s": 3.2,
+   "status": "policy_error",
+   "error": "RateLimitError: Error code: 429 - This project has exhausted its monthly budget and can't respond right now. Project budgets reset at the start of each month. If you manage this project, you can request a one-time usage limit increase. (Usage: 100.07% of the limit.)"
+  },
+  {
+   "t": 337.6,
+   "decide_s": 3.8,
+   "status": "policy_error",
+   "error": "RateLimitError: Error code: 429 - This project has exhausted its monthly budget and can't respond right now. Project budgets reset at the start of each month. If you manage this project, you can request a one-time usage limit increase. (Usage: 100.07% of the limit.)"
+  },
+  {
+   "t": 343.5,
+   "decide_s": 3.9,
+   "status": "policy_error",
+   "error": "RateLimitError: Error code: 429 - This project has exhausted its monthly budget and can't respond right now. Project budgets reset at the start of each month. If you manage this project, you can request a one-time usage limit increase. (Usage: 100.07% of the limit.)"
+  },
+  {
+   "t": 349.4,
+   "decide_s": 3.3,
+   "status": "policy_error",
+   "error": "RateLimitError: Error code: 429 - This project has exhausted its monthly budget and can't respond right now. Project budgets reset at the start of each month. If you manage this project, you can request a one-time usage limit increase. (Usage: 100.07% of the limit.)"
+  },
+  {
+   "t": 354.7,
+   "decide_s": 3.5,
+   "status": "policy_error",
+   "error": "RateLimitError: Error code: 429 - This project has exhausted its monthly budget and can't respond right now. Project budgets reset at the start of each month. If you manage this project, you can request a one-time usage limit increase. (Usage: 100.07% of the limit.)"
+  },
+  {
+   "t": 360.3,
+   "decide_s": 4.6,
+   "status": "policy_error",
+   "error": "RateLimitError: Error code: 429 - This project has exhausted its monthly budget and can't respond right now. Project budgets reset at the start of each month. If you manage this project, you can request a one-time usage limit increase. (Usage: 100.07% of the limit.)"
+  },
+  {
+   "t": 366.8,
+   "decide_s": 2.9,
+   "status": "policy_error",
+   "error": "RateLimitError: Error code: 429 - This project has exhausted its monthly budget and can't respond right now. Project budgets reset at the start of each month. If you manage this project, you can request a one-time usage limit increase. (Usage: 100.07% of the limit.)"
+  },
+  {
+   "t": 371.7,
+   "decide_s": 4.2,
+   "status": "policy_error",
+   "error": "RateLimitError: Error code: 429 - This project has exhausted its monthly budget and can't respond right now. Project budgets reset at the start of each month. If you manage this project, you can request a one-time usage limit increase. (Usage: 100.07% of the limit.)"
+  },
+  {
+   "t": 378.0,
+   "decide_s": 3.2,
+   "status": "policy_error",
+   "error": "RateLimitError: Error code: 429 - This project has exhausted its monthly budget and can't respond right now. Project budgets reset at the start of each month. If you manage this project, you can request a one-time usage limit increase. (Usage: 100.07% of the limit.)"
+  },
+  {
+   "t": 383.2,
+   "decide_s": 3.1,
+   "status": "policy_error",
+   "error": "RateLimitError: Error code: 429 - This project has exhausted its monthly budget and can't respond right now. Project budgets reset at the start of each month. If you manage this project, you can request a one-time usage limit increase. (Usage: 100.07% of the limit.)"
+  },
+  {
+   "t": 388.3,
+   "decide_s": 4.2,
+   "status": "policy_error",
+   "error": "RateLimitError: Error code: 429 - This project has exhausted its monthly budget and can't respond right now. Project budgets reset at the start of each month. If you manage this project, you can request a one-time usage limit increase. (Usage: 100.07% of the limit.)"
+  },
+  {
+   "t": 394.5,
+   "decide_s": 3.4,
+   "status": "policy_error",
+   "error": "RateLimitError: Error code: 429 - This project has exhausted its monthly budget and can't respond right now. Project budgets reset at the start of each month. If you manage this project, you can request a one-time usage limit increase. (Usage: 100.07% of the limit.)"
+  },
+  {
+   "t": 400.0,
+   "decide_s": 3.5,
+   "status": "policy_error",
+   "error": "RateLimitError: Error code: 429 - This project has exhausted its monthly budget and can't respond right now. Project budgets reset at the start of each month. If you manage this project, you can request a one-time usage limit increase. (Usage: 100.07% of the limit.)"
+  },
+  {
+   "t": 405.5,
+   "decide_s": 3.7,
+   "status": "policy_error",
+   "error": "RateLimitError: Error code: 429 - This project has exhausted its monthly budget and can't respond right now. Project budgets reset at the start of each month. If you manage this project, you can request a one-time usage limit increase. (Usage: 100.07% of the limit.)"
+  },
+  {
+   "t": 411.2,
+   "decide_s": 3.6,
+   "status": "policy_error",
+   "error": "RateLimitError: Error code: 429 - This project has exhausted its monthly budget and can't respond right now. Project budgets reset at the start of each month. If you manage this project, you can request a one-time usage limit increase. (Usage: 100.07% of the limit.)"
+  },
+  {
+   "t": 416.9,
+   "decide_s": 3.6,
+   "status": "policy_error",
+   "error": "RateLimitError: Error code: 429 - This project has exhausted its monthly budget and can't respond right now. Project budgets reset at the start of each month. If you manage this project, you can request a one-time usage limit increase. (Usage: 100.07% of the limit.)"
+  },
+  {
+   "t": 422.5,
+   "decide_s": 3.9,
+   "status": "policy_error",
+   "error": "RateLimitError: Error code: 429 - This project has exhausted its monthly budget and can't respond right now. Project budgets reset at the start of each month. If you manage this project, you can request a one-time usage limit increase. (Usage: 100.07% of the limit.)"
+  },
+  {
+   "t": 428.4,
+   "decide_s": 3.9,
+   "status": "policy_error",
+   "error": "RateLimitError: Error code: 429 - This project has exhausted its monthly budget and can't respond right now. Project budgets reset at the start of each month. If you manage this project, you can request a one-time usage limit increase. (Usage: 100.07% of the limit.)"
+  },
+  {
+   "t": 434.3,
+   "decide_s": 3.9,
+   "status": "policy_error",
+   "error": "RateLimitError: Error code: 429 - This project has exhausted its monthly budget and can't respond right now. Project budgets reset at the start of each month. If you manage this project, you can request a one-time usage limit increase. (Usage: 100.07% of the limit.)"
+  },
+  {
+   "t": 440.3,
+   "decide_s": 3.6,
+   "status": "policy_error",
+   "error": "RateLimitError: Error code: 429 - This project has exhausted its monthly budget and can't respond right now. Project budgets reset at the start of each month. If you manage this project, you can request a one-time usage limit increase. (Usage: 100.07% of the limit.)"
+  },
+  {
+   "t": 445.9,
+   "decide_s": 3.7,
+   "status": "policy_error",
+   "error": "RateLimitError: Error code: 429 - This project has exhausted its monthly budget and can't respond right now. Project budgets reset at the start of each month. If you manage this project, you can request a one-time usage limit increase. (Usage: 100.07% of the limit.)"
+  },
+  {
+   "t": 451.7,
+   "decide_s": 3.2,
+   "status": "policy_error",
+   "error": "RateLimitError: Error code: 429 - This project has exhausted its monthly budget and can't respond right now. Project budgets reset at the start of each month. If you manage this project, you can request a one-time usage limit increase. (Usage: 100.07% of the limit.)"
+  },
+  {
+   "t": 457.0,
+   "decide_s": 3.8,
+   "status": "policy_error",
+   "error": "RateLimitError: Error code: 429 - This project has exhausted its monthly budget and can't respond right now. Project budgets reset at the start of each month. If you manage this project, you can request a one-time usage limit increase. (Usage: 100.07% of the limit.)"
+  },
+  {
+   "t": 462.7,
+   "decide_s": 3.0,
+   "status": "policy_error",
+   "error": "RateLimitError: Error code: 429 - This project has exhausted its monthly budget and can't respond right now. Project budgets reset at the start of each month. If you manage this project, you can request a one-time usage limit increase. (Usage: 100.07% of the limit.)"
+  },
+  {
+   "t": 467.8,
+   "decide_s": 3.6,
+   "status": "policy_error",
+   "error": "RateLimitError: Error code: 429 - This project has exhausted its monthly budget and can't respond right now. Project budgets reset at the start of each month. If you manage this project, you can request a one-time usage limit increase. (Usage: 100.07% of the limit.)"
+  },
+  {
+   "t": 473.4,
+   "decide_s": 3.7,
+   "status": "policy_error",
+   "error": "RateLimitError: Error code: 429 - This project has exhausted its monthly budget and can't respond right now. Project budgets reset at the start of each month. If you manage this project, you can request a one-time usage limit increase. (Usage: 100.07% of the limit.)"
+  },
+  {
+   "t": 479.1,
+   "decide_s": 2.6,
+   "status": "policy_error",
+   "error": "RateLimitError: Error code: 429 - This project has exhausted its monthly budget and can't respond right now. Project budgets reset at the start of each month. If you manage this project, you can request a one-time usage limit increase. (Usage: 100.07% of the limit.)"
+  },
+  {
+   "t": 483.7,
+   "decide_s": 3.9,
+   "status": "policy_error",
+   "error": "RateLimitError: Error code: 429 - This project has exhausted its monthly budget and can't respond right now. Project budgets reset at the start of each month. If you manage this project, you can request a one-time usage limit increase. (Usage: 100.07% of the limit.)"
+  },
+  {
+   "t": 489.5,
+   "decide_s": 4.9,
+   "status": "policy_error",
+   "error": "RateLimitError: Error code: 429 - This project has exhausted its monthly budget and can't respond right now. Project budgets reset at the start of each month. If you manage this project, you can request a one-time usage limit increase. (Usage: 100.07% of the limit.)"
+  },
+  {
+   "t": 496.4,
+   "decide_s": 3.4,
+   "status": "policy_error",
+   "error": "RateLimitError: Error code: 429 - This project has exhausted its monthly budget and can't respond right now. Project budgets reset at the start of each month. If you manage this project, you can request a one-time usage limit increase. (Usage: 100.07% of the limit.)"
+  },
+  {
+   "t": 501.8,
+   "decide_s": 3.1,
+   "status": "policy_error",
+   "error": "RateLimitError: Error code: 429 - This project has exhausted its monthly budget and can't respond right now. Project budgets reset at the start of each month. If you manage this project, you can request a one-time usage limit increase. (Usage: 100.07% of the limit.)"
+  },
+  {
+   "t": 507.0,
+   "decide_s": 3.8,
+   "status": "policy_error",
+   "error": "RateLimitError: Error code: 429 - This project has exhausted its monthly budget and can't respond right now. Project budgets reset at the start of each month. If you manage this project, you can request a one-time usage limit increase. (Usage: 100.07% of the limit.)"
+  },
+  {
+   "t": 512.8,
+   "decide_s": 3.5,
+   "status": "policy_error",
+   "error": "RateLimitError: Error code: 429 - This project has exhausted its monthly budget and can't respond right now. Project budgets reset at the start of each month. If you manage this project, you can request a one-time usage limit increase. (Usage: 100.07% of the limit.)"
+  },
+  {
+   "t": 518.3,
+   "decide_s": 3.0,
+   "status": "policy_error",
+   "error": "RateLimitError: Error code: 429 - This project has exhausted its monthly budget and can't respond right now. Project budgets reset at the start of each month. If you manage this project, you can request a one-time usage limit increase. (Usage: 100.07% of the limit.)"
+  },
+  {
+   "t": 523.3,
+   "decide_s": 3.0,
+   "status": "policy_error",
+   "error": "RateLimitError: Error code: 429 - This project has exhausted its monthly budget and can't respond right now. Project budgets reset at the start of each month. If you manage this project, you can request a one-time usage limit increase. (Usage: 100.07% of the limit.)"
+  },
+  {
+   "t": 528.3,
+   "decide_s": 3.8,
+   "status": "policy_error",
+   "error": "RateLimitError: Error code: 429 - This project has exhausted its monthly budget and can't respond right now. Project budgets reset at the start of each month. If you manage this project, you can request a one-time usage limit increase. (Usage: 100.07% of the limit.)"
+  },
+  {
+   "t": 534.1,
+   "decide_s": 3.9,
+   "status": "policy_error",
+   "error": "RateLimitError: Error code: 429 - This project has exhausted its monthly budget and can't respond right now. Project budgets reset at the start of each month. If you manage this project, you can request a one-time usage limit increase. (Usage: 100.07% of the limit.)"
+  },
+  {
+   "t": 540.0,
+   "decide_s": 2.9,
+   "status": "policy_error",
+   "error": "RateLimitError: Error code: 429 - This project has exhausted its monthly budget and can't respond right now. Project budgets reset at the start of each month. If you manage this project, you can request a one-time usage limit increase. (Usage: 100.07% of the limit.)"
+  },
+  {
+   "t": 545.0,
+   "decide_s": 2.4,
+   "status": "policy_error",
+   "error": "RateLimitError: Error code: 429 - This project has exhausted its monthly budget and can't respond right now. Project budgets reset at the start of each month. If you manage this project, you can request a one-time usage limit increase. (Usage: 100.07% of the limit.)"
+  },
+  {
+   "t": 549.4,
+   "decide_s": 4.6,
+   "status": "policy_error",
+   "error": "RateLimitError: Error code: 429 - This project has exhausted its monthly budget and can't respond right now. Project budgets reset at the start of each month. If you manage this project, you can request a one-time usage limit increase. (Usage: 100.07% of the limit.)"
+  },
+  {
+   "t": 556.0,
+   "decide_s": 3.8,
+   "status": "policy_error",
+   "error": "RateLimitError: Error code: 429 - This project has exhausted its monthly budget and can't respond right now. Project budgets reset at the start of each month. If you manage this project, you can request a one-time usage limit increase. (Usage: 100.07% of the limit.)"
+  },
+  {
+   "t": 561.9,
+   "decide_s": 3.5,
+   "status": "policy_error",
+   "error": "RateLimitError: Error code: 429 - This project has exhausted its monthly budget and can't respond right now. Project budgets reset at the start of each month. If you manage this project, you can request a one-time usage limit increase. (Usage: 100.07% of the limit.)"
+  },
+  {
+   "t": 567.3,
+   "decide_s": 3.7,
+   "status": "policy_error",
+   "error": "RateLimitError: Error code: 429 - This project has exhausted its monthly budget and can't respond right now. Project budgets reset at the start of each month. If you manage this project, you can request a one-time usage limit increase. (Usage: 100.07% of the limit.)"
+  },
+  {
+   "t": 573.1,
+   "decide_s": 3.6,
+   "status": "policy_error",
+   "error": "RateLimitError: Error code: 429 - This project has exhausted its monthly budget and can't respond right now. Project budgets reset at the start of each month. If you manage this project, you can request a one-time usage limit increase. (Usage: 100.07% of the limit.)"
+  },
+  {
+   "t": 578.8,
+   "decide_s": 3.6,
+   "status": "policy_error",
+   "error": "RateLimitError: Error code: 429 - This project has exhausted its monthly budget and can't respond right now. Project budgets reset at the start of each month. If you manage this project, you can request a one-time usage limit increase. (Usage: 100.07% of the limit.)"
+  },
+  {
+   "t": 584.4,
+   "decide_s": 3.1,
+   "status": "policy_error",
+   "error": "RateLimitError: Error code: 429 - This project has exhausted its monthly budget and can't respond right now. Project budgets reset at the start of each month. If you manage this project, you can request a one-time usage limit increase. (Usage: 100.07% of the limit.)"
+  },
+  {
+   "t": 589.5,
+   "decide_s": 4.5,
+   "status": "policy_error",
+   "error": "RateLimitError: Error code: 429 - This project has exhausted its monthly budget and can't respond right now. Project budgets reset at the start of each month. If you manage this project, you can request a one-time usage limit increase. (Usage: 100.07% of the limit.)"
+  },
+  {
+   "t": 596.0,
+   "decide_s": 3.0,
+   "status": "policy_error",
+   "error": "RateLimitError: Error code: 429 - This project has exhausted its monthly budget and can't respond right now. Project budgets reset at the start of each month. If you manage this project, you can request a one-time usage limit increase. (Usage: 100.07% of the limit.)"
+  },
+  {
+   "t": 601.1,
+   "decide_s": 3.9,
+   "status": "policy_error",
+   "error": "RateLimitError: Error code: 429 - This project has exhausted its monthly budget and can't respond right now. Project budgets reset at the start of each month. If you manage this project, you can request a one-time usage limit increase. (Usage: 100.07% of the limit.)"
+  },
+  {
+   "t": 607.0,
+   "decide_s": 3.1,
+   "status": "policy_error",
+   "error": "RateLimitError: Error code: 429 - This project has exhausted its monthly budget and can't respond right now. Project budgets reset at the start of each month. If you manage this project, you can request a one-time usage limit increase. (Usage: 100.07% of the limit.)"
+  },
+  {
+   "t": 612.1,
+   "decide_s": 3.7,
+   "status": "policy_error",
+   "error": "RateLimitError: Error code: 429 - This project has exhausted its monthly budget and can't respond right now. Project budgets reset at the start of each month. If you manage this project, you can request a one-time usage limit increase. (Usage: 100.07% of the limit.)"
+  },
+  {
+   "t": 617.8,
+   "decide_s": 3.0,
+   "status": "policy_error",
+   "error": "RateLimitError: Error code: 429 - This project has exhausted its monthly budget and can't respond right now. Project budgets reset at the start of each month. If you manage this project, you can request a one-time usage limit increase. (Usage: 100.07% of the limit.)"
+  },
+  {
+   "t": 622.8,
+   "decide_s": 3.1,
+   "status": "policy_error",
+   "error": "RateLimitError: Error code: 429 - This project has exhausted its monthly budget and can't respond right now. Project budgets reset at the start of each month. If you manage this project, you can request a one-time usage limit increase. (Usage: 100.07% of the limit.)"
+  },
+  {
+   "t": 627.9,
+   "decide_s": 3.8,
+   "status": "policy_error",
+   "error": "RateLimitError: Error code: 429 - This project has exhausted its monthly budget and can't respond right now. Project budgets reset at the start of each month. If you manage this project, you can request a one-time usage limit increase. (Usage: 100.07% of the limit.)"
+  },
+  {
+   "t": 633.7,
+   "decide_s": 3.8,
+   "status": "policy_error",
+   "error": "RateLimitError: Error code: 429 - This project has exhausted its monthly budget and can't respond right now. Project budgets reset at the start of each month. If you manage this project, you can request a one-time usage limit increase. (Usage: 100.07% of the limit.)"
+  },
+  {
+   "t": 639.5,
+   "decide_s": 2.9,
+   "status": "policy_error",
+   "error": "RateLimitError: Error code: 429 - This project has exhausted its monthly budget and can't respond right now. Project budgets reset at the start of each month. If you manage this project, you can request a one-time usage limit increase. (Usage: 100.07% of the limit.)"
+  },
+  {
+   "t": 644.4,
+   "decide_s": 3.7,
+   "status": "policy_error",
+   "error": "RateLimitError: Error code: 429 - This project has exhausted its monthly budget and can't respond right now. Project budgets reset at the start of each month. If you manage this project, you can request a one-time usage limit increase. (Usage: 100.07% of the limit.)"
+  },
+  {
+   "t": 650.1,
+   "decide_s": 3.8,
+   "status": "policy_error",
+   "error": "RateLimitError: Error code: 429 - This project has exhausted its monthly budget and can't respond right now. Project budgets reset at the start of each month. If you manage this project, you can request a one-time usage limit increase. (Usage: 100.07% of the limit.)"
+  },
+  {
+   "t": 655.9,
+   "decide_s": 3.7,
+   "status": "policy_error",
+   "error": "RateLimitError: Error code: 429 - This project has exhausted its monthly budget and can't respond right now. Project budgets reset at the start of each month. If you manage this project, you can request a one-time usage limit increase. (Usage: 100.07% of the limit.)"
+  },
+  {
+   "t": 661.5,
+   "decide_s": 3.9,
+   "status": "policy_error",
+   "error": "RateLimitError: Error code: 429 - This project has exhausted its monthly budget and can't respond right now. Project budgets reset at the start of each month. If you manage this project, you can request a one-time usage limit increase. (Usage: 100.07% of the limit.)"
+  },
+  {
+   "t": 667.4,
+   "decide_s": 3.8,
+   "status": "policy_error",
+   "error": "RateLimitError: Error code: 429 - This project has exhausted its monthly budget and can't respond right now. Project budgets reset at the start of each month. If you manage this project, you can request a one-time usage limit increase. (Usage: 100.07% of the limit.)"
+  },
+  {
+   "t": 673.2,
+   "decide_s": 2.9,
+   "status": "policy_error",
+   "error": "RateLimitError: Error code: 429 - This project has exhausted its monthly budget and can't respond right now. Project budgets reset at the start of each month. If you manage this project, you can request a one-time usage limit increase. (Usage: 100.07% of the limit.)"
+  },
+  {
+   "t": 678.1,
+   "decide_s": 3.9,
+   "status": "policy_error",
+   "error": "RateLimitError: Error code: 429 - This project has exhausted its monthly budget and can't respond right now. Project budgets reset at the start of each month. If you manage this project, you can request a one-time usage limit increase. (Usage: 100.07% of the limit.)"
+  },
+  {
+   "t": 684.0,
+   "decide_s": 4.3,
+   "status": "policy_error",
+   "error": "RateLimitError: Error code: 429 - This project has exhausted its monthly budget and can't respond right now. Project budgets reset at the start of each month. If you manage this project, you can request a one-time usage limit increase. (Usage: 100.07% of the limit.)"
+  },
+  {
+   "t": 690.3,
+   "decide_s": 2.9,
+   "status": "policy_error",
+   "error": "RateLimitError: Error code: 429 - This project has exhausted its monthly budget and can't respond right now. Project budgets reset at the start of each month. If you manage this project, you can request a one-time usage limit increase. (Usage: 100.07% of the limit.)"
+  },
+  {
+   "t": 695.2,
+   "decide_s": 4.3,
+   "status": "policy_error",
+   "error": "RateLimitError: Error code: 429 - This project has exhausted its monthly budget and can't respond right now. Project budgets reset at the start of each month. If you manage this project, you can request a one-time usage limit increase. (Usage: 100.07% of the limit.)"
+  },
+  {
+   "t": 701.5,
+   "decide_s": 2.9,
+   "status": "policy_error",
+   "error": "RateLimitError: Error code: 429 - This project has exhausted its monthly budget and can't respond right now. Project budgets reset at the start of each month. If you manage this project, you can request a one-time usage limit increase. (Usage: 100.07% of the limit.)"
+  },
+  {
+   "t": 706.4,
+   "decide_s": 3.1,
+   "status": "policy_error",
+   "error": "RateLimitError: Error code: 429 - This project has exhausted its monthly budget and can't respond right now. Project budgets reset at the start of each month. If you manage this project, you can request a one-time usage limit increase. (Usage: 100.07% of the limit.)"
+  },
+  {
+   "t": 711.5,
+   "decide_s": 4.3,
+   "status": "policy_error",
+   "error": "RateLimitError: Error code: 429 - This project has exhausted its monthly budget and can't respond right now. Project budgets reset at the start of each month. If you manage this project, you can request a one-time usage limit increase. (Usage: 100.07% of the limit.)"
+  },
+  {
+   "t": 717.8,
+   "decide_s": 3.9,
+   "status": "policy_error",
+   "error": "RateLimitError: Error code: 429 - This project has exhausted its monthly budget and can't respond right now. Project budgets reset at the start of each month. If you manage this project, you can request a one-time usage limit increase. (Usage: 100.07% of the limit.)"
+  },
+  {
+   "t": 723.7,
+   "decide_s": 3.6,
+   "status": "policy_error",
+   "error": "RateLimitError: Error code: 429 - This project has exhausted its monthly budget and can't respond right now. Project budgets reset at the start of each month. If you manage this project, you can request a one-time usage limit increase. (Usage: 100.07% of the limit.)"
+  },
+  {
+   "t": 729.4,
+   "decide_s": 4.3,
+   "status": "policy_error",
+   "error": "RateLimitError: Error code: 429 - This project has exhausted its monthly budget and can't respond right now. Project budgets reset at the start of each month. If you manage this project, you can request a one-time usage limit increase. (Usage: 100.07% of the limit.)"
+  },
+  {
+   "t": 735.7,
+   "decide_s": 3.7,
+   "status": "policy_error",
+   "error": "RateLimitError: Error code: 429 - This project has exhausted its monthly budget and can't respond right now. Project budgets reset at the start of each month. If you manage this project, you can request a one-time usage limit increase. (Usage: 100.07% of the limit.)"
+  },
+  {
+   "t": 741.4,
+   "decide_s": 3.1,
+   "status": "policy_error",
+   "error": "RateLimitError: Error code: 429 - This project has exhausted its monthly budget and can't respond right now. Project budgets reset at the start of each month. If you manage this project, you can request a one-time usage limit increase. (Usage: 100.07% of the limit.)"
+  },
+  {
+   "t": 746.5,
+   "decide_s": 4.2,
+   "status": "policy_error",
+   "error": "RateLimitError: Error code: 429 - This project has exhausted its monthly budget and can't respond right now. Project budgets reset at the start of each month. If you manage this project, you can request a one-time usage limit increase. (Usage: 100.07% of the limit.)"
+  },
+  {
+   "t": 752.8,
+   "decide_s": 3.1,
+   "status": "policy_error",
+   "error": "RateLimitError: Error code: 429 - This project has exhausted its monthly budget and can't respond right now. Project budgets reset at the start of each month. If you manage this project, you can request a one-time usage limit increase. (Usage: 100.07% of the limit.)"
+  },
+  {
+   "t": 757.9,
+   "decide_s": 3.1,
+   "status": "policy_error",
+   "error": "RateLimitError: Error code: 429 - This project has exhausted its monthly budget and can't respond right now. Project budgets reset at the start of each month. If you manage this project, you can request a one-time usage limit increase. (Usage: 100.07% of the limit.)"
+  },
+  {
+   "t": 763.0,
+   "decide_s": 3.5,
+   "status": "policy_error",
+   "error": "RateLimitError: Error code: 429 - This project has exhausted its monthly budget and can't respond right now. Project budgets reset at the start of each month. If you manage this project, you can request a one-time usage limit increase. (Usage: 100.07% of the limit.)"
+  },
+  {
+   "t": 768.5,
+   "decide_s": 3.8,
+   "status": "policy_error",
+   "error": "RateLimitError: Error code: 429 - This project has exhausted its monthly budget and can't respond right now. Project budgets reset at the start of each month. If you manage this project, you can request a one-time usage limit increase. (Usage: 100.07% of the limit.)"
+  },
+  {
+   "t": 774.3,
+   "decide_s": 3.8,
+   "status": "policy_error",
+   "error": "RateLimitError: Error code: 429 - This project has exhausted its monthly budget and can't respond right now. Project budgets reset at the start of each month. If you manage this project, you can request a one-time usage limit increase. (Usage: 100.07% of the limit.)"
+  },
+  {
+   "t": 780.1,
+   "decide_s": 3.6,
+   "status": "policy_error",
+   "error": "RateLimitError: Error code: 429 - This project has exhausted its monthly budget and can't respond right now. Project budgets reset at the start of each month. If you manage this project, you can request a one-time usage limit increase. (Usage: 100.07% of the limit.)"
+  },
+  {
+   "t": 785.6,
+   "decide_s": 3.8,
+   "status": "policy_error",
+   "error": "RateLimitError: Error code: 429 - This project has exhausted its monthly budget and can't respond right now. Project budgets reset at the start of each month. If you manage this project, you can request a one-time usage limit increase. (Usage: 100.07% of the limit.)"
+  },
+  {
+   "t": 791.4,
+   "decide_s": 2.4,
+   "status": "policy_error",
+   "error": "RateLimitError: Error code: 429 - This project has exhausted its monthly budget and can't respond right now. Project budgets reset at the start of each month. If you manage this project, you can request a one-time usage limit increase. (Usage: 100.07% of the limit.)"
+  },
+  {
+   "t": 795.8,
+   "decide_s": 4.0,
+   "status": "policy_error",
+   "error": "RateLimitError: Error code: 429 - This project has exhausted its monthly budget and can't respond right now. Project budgets reset at the start of each month. If you manage this project, you can request a one-time usage limit increase. (Usage: 100.07% of the limit.)"
+  },
+  {
+   "t": 801.8,
+   "decide_s": 3.1,
+   "status": "policy_error",
+   "error": "RateLimitError: Error code: 429 - This project has exhausted its monthly budget and can't respond right now. Project budgets reset at the start of each month. If you manage this project, you can request a one-time usage limit increase. (Usage: 100.07% of the limit.)"
+  },
+  {
+   "t": 806.9,
+   "decide_s": 3.5,
+   "status": "policy_error",
+   "error": "RateLimitError: Error code: 429 - This project has exhausted its monthly budget and can't respond right now. Project budgets reset at the start of each month. If you manage this project, you can request a one-time usage limit increase. (Usage: 100.07% of the limit.)"
+  },
+  {
+   "t": 812.4,
+   "decide_s": 3.5,
+   "status": "policy_error",
+   "error": "RateLimitError: Error code: 429 - This project has exhausted its monthly budget and can't respond right now. Project budgets reset at the start of each month. If you manage this project, you can request a one-time usage limit increase. (Usage: 100.07% of the limit.)"
+  },
+  {
+   "t": 817.9,
+   "decide_s": 3.7,
+   "status": "policy_error",
+   "error": "RateLimitError: Error code: 429 - This project has exhausted its monthly budget and can't respond right now. Project budgets reset at the start of each month. If you manage this project, you can request a one-time usage limit increase. (Usage: 100.07% of the limit.)"
+  },
+  {
+   "t": 823.7,
+   "decide_s": 2.3,
+   "status": "policy_error",
+   "error": "RateLimitError: Error code: 429 - This project has exhausted its monthly budget and can't respond right now. Project budgets reset at the start of each month. If you manage this project, you can request a one-time usage limit increase. (Usage: 100.07% of the limit.)"
+  },
+  {
+   "t": 828.0,
+   "decide_s": 2.8,
+   "status": "policy_error",
+   "error": "RateLimitError: Error code: 429 - This project has exhausted its monthly budget and can't respond right now. Project budgets reset at the start of each month. If you manage this project, you can request a one-time usage limit increase. (Usage: 100.07% of the limit.)"
+  },
+  {
+   "t": 832.8,
+   "decide_s": 3.5,
+   "status": "policy_error",
+   "error": "RateLimitError: Error code: 429 - This project has exhausted its monthly budget and can't respond right now. Project budgets reset at the start of each month. If you manage this project, you can request a one-time usage limit increase. (Usage: 100.07% of the limit.)"
+  },
+  {
+   "t": 838.3,
+   "decide_s": 3.9,
+   "status": "policy_error",
+   "error": "RateLimitError: Error code: 429 - This project has exhausted its monthly budget and can't respond right now. Project budgets reset at the start of each month. If you manage this project, you can request a one-time usage limit increase. (Usage: 100.07% of the limit.)"
+  },
+  {
+   "t": 844.2,
+   "decide_s": 3.6,
+   "status": "policy_error",
+   "error": "RateLimitError: Error code: 429 - This project has exhausted its monthly budget and can't respond right now. Project budgets reset at the start of each month. If you manage this project, you can request a one-time usage limit increase. (Usage: 100.07% of the limit.)"
+  },
+  {
+   "t": 849.7,
+   "decide_s": 4.5,
+   "status": "policy_error",
+   "error": "RateLimitError: Error code: 429 - This project has exhausted its monthly budget and can't respond right now. Project budgets reset at the start of each month. If you manage this project, you can request a one-time usage limit increase. (Usage: 100.07% of the limit.)"
+  },
+  {
+   "t": 856.3,
+   "decide_s": 3.0,
+   "status": "policy_error",
+   "error": "RateLimitError: Error code: 429 - This project has exhausted its monthly budget and can't respond right now. Project budgets reset at the start of each month. If you manage this project, you can request a one-time usage limit increase. (Usage: 100.07% of the limit.)"
+  },
+  {
+   "t": 861.3,
+   "decide_s": 3.0,
+   "status": "policy_error",
+   "error": "RateLimitError: Error code: 429 - This project has exhausted its monthly budget and can't respond right now. Project budgets reset at the start of each month. If you manage this project, you can request a one-time usage limit increase. (Usage: 100.07% of the limit.)"
+  },
+  {
+   "t": 866.3,
+   "decide_s": 3.6,
+   "status": "policy_error",
+   "error": "RateLimitError: Error code: 429 - This project has exhausted its monthly budget and can't respond right now. Project budgets reset at the start of each month. If you manage this project, you can request a one-time usage limit increase. (Usage: 100.07% of the limit.)"
+  }
+ ],
+ "llm": {
+  "backend": "openai_compat",
+  "model": "aws/claude5_5_opus",
+  "calls": 2,
+  "input_tokens": 4930,
+  "output_tokens": 5478,
+  "latency_s": 50.2
+ }
+}

@@ -1,0 +1,165 @@
+{
+ "stem": "instances/sc_hard/setcover_002",
+ "arm": "A5",
+ "seed": 0,
+ "time_limit": 300.0,
+ "heur_time": 30.0,
+ "wall": 300.1,
+ "status": "timelimit",
+ "primal": 431.0,
+ "dual": 413.2168712069314,
+ "gap": 0.04303582460495218,
+ "nodes": 16554,
+ "solve_time": 300.000025,
+ "root_lp_t": 0.33,
+ "root_lp_obj": 370.53069395017604,
+ "improvements": [
+  [
+   0.2,
+   3104.0,
+   "scip"
+  ],
+  [
+   0.33,
+   1726.0000000000005,
+   "scip"
+  ],
+  [
+   0.33,
+   1713.9999999999995,
+   "scip"
+  ],
+  [
+   0.33,
+   1705.9999999999995,
+   "scip"
+  ],
+  [
+   0.33,
+   479.99999999999955,
+   "scip"
+  ],
+  [
+   1.91,
+   470.0,
+   "scip"
+  ],
+  [
+   6.43,
+   434.0,
+   "scip"
+  ],
+  [
+   25.81,
+   432.0,
+   "scip"
+  ],
+  [
+   35.93,
+   431.0,
+   "scip"
+  ]
+ ],
+ "injections": [],
+ "history": [
+  {
+   "t": 0.4,
+   "decide_s": 18.4,
+   "kind": "code",
+   "code": "def heuristic(data, ctx, tools):\n    import numpy as np, time\n    t0 = time.time()\n    cost = np.array(data['set_cost'], dtype=float)\n    cov = data['element_covered_by']\n    nS = len(cost); nE = len(cov)\n    ivs = set(tools.int_vars)\n    names = [f\"x_{j}\" for j in range(nS)]\n    if not all(n in ivs for n in names):\n        names = list(tools.int_vars)[:nS]\n    lp = ctx.get('root_lp') or {}\n    lpv = np.array([lp.get(n, 0.0) for n in names])\n    elems = [[] for _ in range(nS)]\n    for e, lst in enumerate(cov):\n        for j in lst:\n            elems[j].append(e)\n    rng = tools.rng\n\n    def greedy(noise):\n        w = cost * (1.0 - 0.8 * np.clip(lpv, 0, 1))\n        w = w * np.array([1 + noise * rng.random() for _ in range(nS)]) + 1e-9\n        cnt = np.array([len(elems[j]) for j in range(nS)], dtype=float)\n        covered = np.zeros(nE, bool); left = nE; sel = []\n        while left > 0:\n            sc = np.where(cnt > 0, w / np.maximum(cnt, 1e-12), np.inf)\n            j = int(np.argmin(sc))\n            if not np.isfinite(sc[j]): return None\n            sel.append(j)\n            for e in elems[j]:\n                if not covered[e]:\n                    covered[e] = True; left -= 1\n                    for k in cov[e]: cnt[k] -= 1\n        # redundancy removal\n        cc = np.zeros(nE, int)\n        for j in sel:\n            for e in elems[j]: cc[e] += 1\n        keep = set(sel)\n        for j in sorted(sel, key=lambda j: -cost[j]):\n            if all(cc[e] >= 2 for e in elems[j]):\n                keep.discard(j)\n                for e in elems[j]: cc[e] -= 1\n        return keep\n\n    best = None; bobj = float('inf')\n    inc = ctx.get('incumbent')\n    if inc:\n        s = set(j for j in range(nS) if inc.get(names[j], 0) > 0.5)\n        best = s; bobj = sum(cost[j] for j in s)\n    it = 0\n    while time.time() - t0 < 6 and it < 60:\n        s = greedy(0.0 if it == 0 else 0.3)\n        it += 1\n        if s is None: continue\n        o = sum(cost[j] for j in s)\n        if o < bobj - 1e-9:\n            bobj = o; best = s\n    if best is None:\n        return None\n    sol = {names[j]: (1.0 if j in best else 0.0) for j in range(nS)}\n    tl = min(tools.time_left() - 3, 20)\n    if tl > 2:\n        fix = {names[j]: 0.0 for j in range(nS) if lpv[j] < 1e-6 and j not in best}\n        try:\n            st, o, a = tools.submip(fix=fix, time_limit=tl, cutoff=bobj - 1e-6)\n            if a is not None and o is not None and o < bobj - 1e-9:\n                return a\n        except Exception:\n            pass\n    return sol\n",
+   "label": "gen#1",
+   "reason": "The plan is to build several LP-guided randomized greedy covers, prune redundant sets from each, and then solve a RINS-style sub-MIP that fixes to 0 every set that has zero LP value and is unused in the best solution, with a cutoff at the best objective so far.",
+   "status": "ok",
+   "obj": 431.0,
+   "runtime": 20.85,
+   "error": null,
+   "improved_incumbent": false
+  },
+  {
+   "t": 39.8,
+   "decide_s": 18.2,
+   "kind": "code",
+   "code": "def heuristic(data, ctx, tools):\n    import numpy as np, time\n    t0 = time.time()\n    TL = min(ctx.get('time_limit', 30), tools.time_left() - 2) - 1.5\n    cost = np.array(data['set_cost'], dtype=float)\n    cov = data['element_covered_by']\n    nS = len(cost); nE = len(cov)\n    ivs = set(tools.int_vars)\n    names = [f\"x_{j}\" for j in range(nS)]\n    if not all(n in ivs for n in names):\n        names = list(tools.int_vars)[:nS]\n    inc = ctx.get('incumbent')\n    if not inc:\n        return None\n    lp = ctx.get('root_lp') or {}\n    lpv = np.array([lp.get(n, 0.0) for n in names])\n    elems = [[] for _ in range(nS)]\n    for e, lst in enumerate(cov):\n        for j in lst:\n            elems[j].append(e)\n    rng = tools.rng\n    S = set(j for j in range(nS) if inc.get(names[j], 0) > 0.5)\n    bobj = sum(cost[j] for j in S)\n    intcost = np.allclose(cost, np.round(cost))\n    best_assign = None\n    frac = 0.3\n    while True:\n        rem = TL - (time.time() - t0)\n        if rem < 3:\n            break\n        Sl = list(S)\n        # cluster destroy: grow from a seed set via shared elements\n        seed = rng.choice(Sl)\n        R = {seed}\n        target = max(5, int(frac * len(Sl)))\n        frontier = [seed]\n        while len(R) < target and frontier:\n            j = frontier.pop(rng.randrange(len(frontier)))\n            nb = set()\n            for e in elems[j]:\n                for k in cov[e]:\n                    if k in S and k not in R:\n                        nb.add(k)\n            nb = list(nb); rng.shuffle(nb)\n            for k in nb[:4]:\n                if len(R) >= target: break\n                R.add(k); frontier.append(k)\n            if not frontier and len(R) < target:\n                cand = [k for k in Sl if k not in R]\n                if cand:\n                    k = rng.choice(cand); R.add(k); frontier.append(k)\n        free = set(R)\n        for j in R:\n            for e in elems[j]:\n                for k in cov[e]:\n                    if k not in S:\n                        free.add(k)\n        fix = {}\n        for j in range(nS):\n            if j in free: continue\n            fix[names[j]] = 1.0 if j in S else 0.0\n        cut = bobj - (0.5 if intcost else 1e-6)\n        tl = min(rem - 1, 7)\n        try:\n            st, o, a = tools.submip(fix=fix, time_limit=tl, cutoff=cut)\n        except Exception:\n            a = None; o = None\n        if a is not None and o is not None and o < bobj - 1e-9:\n            bobj = o; best_assign = a\n            S = set(j for j in range(nS) if a.get(names[j], 0) > 0.5)\n        else:\n            frac = min(0.6, frac + 0.05)\n    if best_assign is not None:\n        return best_assign\n    return None\n",
+   "label": "gen#2",
+   "reason": "The previous broad sub-MIP stalled, so this one runs repeated cluster-based destroy-and-repair LNS around the incumbent: it frees a related group of chosen sets plus every set covering their elements, fixes everything else to its incumbent value, and solves small sub-MIPs with a cutoff.",
+   "status": "no_solution",
+   "obj": null,
+   "runtime": 24.86,
+   "error": null,
+   "improved_incumbent": false
+  },
+  {
+   "t": 83.0,
+   "decide_s": 13.7,
+   "kind": "code",
+   "code": "def heuristic(data, ctx, tools):\n    import numpy as np, time\n    t0 = time.time()\n    TL = min(ctx.get('time_limit', 30), tools.time_left() - 2) - 1.0\n    cost = np.array(data['set_cost'], dtype=float)\n    nS = len(cost)\n    ivs = set(tools.int_vars)\n    names = [f\"x_{j}\" for j in range(nS)]\n    if not all(n in ivs for n in names):\n        names = list(tools.int_vars)[:nS]\n    inc = ctx.get('incumbent')\n    if not inc:\n        return None\n    S = set(j for j in range(nS) if inc.get(names[j], 0) > 0.5)\n    bobj = float(sum(cost[j] for j in S))\n    intcost = np.allclose(cost, np.round(cost))\n    best = None\n    ks = [10, 18, 26]\n    i = 0\n    while i < len(ks):\n        rem = TL - (time.time() - t0)\n        if rem < 3:\n            break\n        k = ks[i]\n        coefs = {}\n        for j in range(nS):\n            coefs[names[j]] = -1.0 if j in S else 1.0\n        cons = [(coefs, \"<=\", float(k - len(S)))]\n        tl = rem if i == len(ks) - 1 else min(rem, max(6.0, rem / (len(ks) - i)))\n        cut = bobj - (0.5 if intcost else 1e-6)\n        try:\n            st, o, a = tools.submip(extra_constraints=cons, time_limit=tl, cutoff=cut)\n        except Exception:\n            a = None; o = None\n        if a is not None and o is not None and o < bobj - 1e-9:\n            bobj = o; best = a\n            S = set(j for j in range(nS) if a.get(names[j], 0) > 0.5)\n            # stay at same k around the new incumbent\n        else:\n            i += 1\n    return best\n",
+   "label": "gen#3",
+   "reason": "The previous greedy+fixing and cluster-LNS attempts stalled, so this one switches to a local-branching neighborhood: sub-MIPs that keep the full model but allow at most k sets to change from the incumbent, with a cutoff just below it and k widened after a failed call.",
+   "status": "no_solution",
+   "obj": null,
+   "runtime": 27.11,
+   "error": null,
+   "improved_incumbent": false
+  },
+  {
+   "t": 124.0,
+   "decide_s": 36.8,
+   "kind": "code",
+   "code": "def heuristic(data, ctx, tools):\n    import numpy as np, time\n    t0 = time.time()\n    TL = min(ctx.get('time_limit', 30), tools.time_left() - 2) - 1.0\n    cost = np.array(data['set_cost'], dtype=float)\n    cov = data['element_covered_by']\n    nS = len(cost); nE = len(cov)\n    ivs = set(tools.int_vars)\n    names = [f\"x_{j}\" for j in range(nS)]\n    if not all(n in ivs for n in names):\n        names = list(tools.int_vars)[:nS]\n    inc = ctx.get('incumbent')\n    rng = tools.rng\n    A = np.zeros((nS, nE), dtype=np.float32)\n    covarr = []\n    for e, lst in enumerate(cov):\n        A[list(lst), e] = 1.0\n        covarr.append(np.array(lst, dtype=int))\n    S = np.zeros(nS, dtype=bool)\n    if inc:\n        for j in range(nS):\n            if inc.get(names[j], 0) > 0.5:\n                S[j] = True\n    cnt = S.astype(np.float32) @ A\n    w = np.ones(nE, dtype=np.float32)\n    tabu_add = np.zeros(nS, dtype=int)\n    tabu_rem = np.zeros(nS, dtype=int)\n\n    def repair(it):\n        nonlocal cnt\n        while True:\n            unc = np.nonzero(cnt == 0)[0]\n            if len(unc) == 0:\n                return\n            e = unc[rng.randrange(len(unc))]\n            c = covarr[e]\n            ok = c[tabu_add[c] <= it]\n            if len(ok) == 0:\n                ok = c\n            g = A[ok] @ (w * (cnt == 0))\n            sc = g / cost[ok]\n            m = sc.max()\n            cands = ok[sc >= m - 1e-9]\n            k = cands[rng.randrange(len(cands))]\n            S[k] = True; cnt += A[k]; tabu_rem[k] = it + 1\n\n    def redund():\n        nonlocal cnt\n        while True:\n            Sidx = np.nonzero(S)[0]\n            loss = A[Sidx] @ (cnt == 1).astype(np.float32)\n            red = Sidx[loss == 0]\n            if len(red) == 0:\n                return\n            k = red[np.argmax(cost[red])]\n            S[k] = False; cnt -= A[k]\n\n    repair(0); redund()\n    cur = cost[S].sum()\n    best = cur; bestS = S.copy()\n    inc_obj = ctx.get('incumbent_obj')\n    ref = inc_obj if inc_obj is not None else float('inf')\n    it = 0\n    while time.time() - t0 < TL:\n        it += 1\n        nrem = 1 if rng.random() < 0.7 else (2 if rng.random() < 0.7 else 3)\n        for _ in range(nrem):\n            Sidx = np.nonzero(S)[0]\n            ok = Sidx[tabu_rem[Sidx] <= it]\n            if len(ok) == 0:\n                ok = Sidx\n            loss = A[ok] @ (w * (cnt == 1))\n            sc = loss / cost[ok]\n            m = sc.min()\n            cands = ok[sc <= m + 1e-9]\n            r = cands[rng.randrange(len(cands))]\n            S[r] = False; cnt -= A[r]; tabu_add[r] = it + 1\n        w[cnt == 0] += 1.0\n        if w.max() > 1e5:\n            w = w / 10.0 + 1.0\n        repair(it)\n        redund()\n        cur = cost[S].sum()\n        if cur < best - 1e-9:\n            best = cur; bestS = S.copy()\n    if best < ref - 1e-9:\n        return {names[j]: (1.0 if bestS[j] else 0.0) for j in range(nS)}\n    return None\n",
+   "label": "gen#4",
+   "reason": "l search (RWLS-style) in vectorized numpy instead of more sub-MIPs, since the last two sub-MIP neighborhoods found nothing: each iteration drops a few cheap-to-lose sets, bumps the weights of the elements left uncovered, repairs coverage greedily by weighted gain per cost, and strips redundant sets.",
+   "status": "no_solution",
+   "obj": null,
+   "runtime": 27.01,
+   "error": null,
+   "improved_incumbent": false
+  },
+  {
+   "t": 188.0,
+   "decide_s": 14.3,
+   "kind": "code",
+   "code": "def heuristic(data, ctx, tools):\n    import numpy as np, time\n    t0 = time.time()\n    TL = min(ctx.get('time_limit', 30), tools.time_left() - 3) - 1.5\n    cost = np.array(data['set_cost'], dtype=float)\n    cov = data['element_covered_by']\n    nS = len(cost)\n    ivs = set(tools.int_vars)\n    names = [f\"x_{j}\" for j in range(nS)]\n    if not all(n in ivs for n in names):\n        names = list(tools.int_vars)[:nS]\n    inc = ctx.get('incumbent') or {}\n    lp = ctx.get('root_lp') or {}\n    inc_obj = ctx.get('incumbent_obj')\n    intcost = np.allclose(cost, np.round(cost))\n    size = np.zeros(nS)\n    for lst in cov:\n        for j in lst:\n            size[j] += 1\n    ratio = cost / np.maximum(size, 1)\n    base = set(j for j in range(nS) if inc.get(names[j], 0) > 0.5)\n    base |= set(j for j in range(nS) if lp.get(names[j], 0) > 1e-6)\n    # per-element sorted candidate lists by ratio\n    sorted_cov = [sorted(lst, key=lambda j: (ratio[j], cost[j])) for lst in cov]\n    best = None\n    bobj = inc_obj if inc_obj is not None else float('inf')\n    for kk in [3, 6, 10, 16]:\n        rem = TL - (time.time() - t0)\n        if rem < 3:\n            break\n        core = set(base)\n        for lst in sorted_cov:\n            core.update(lst[:kk])\n        # also cheapest-by-cost\n        for lst in cov:\n            core.update(sorted(lst, key=lambda j: cost[j])[:max(1, kk // 3)])\n        fix = {names[j]: 0.0 for j in range(nS) if j not in core}\n        cut = None\n        if bobj < float('inf'):\n            cut = bobj - (0.5 if intcost else 1e-6)\n        tl = rem if kk == 16 else min(rem, max(5.0, rem * 0.4))\n        try:\n            st, o, a = tools.submip(fix=fix, time_limit=tl, cutoff=cut)\n        except Exception:\n            a = None; o = None\n        if a is not None and o is not None and o < bobj - 1e-9:\n            bobj = o; best = a\n            base |= set(j for j in range(nS) if a.get(names[j], 0) > 0.5)\n    return best\n",
+   "label": "gen#5",
+   "reason": " keeps the incumbent's sets, the sets in the root LP support, and for each element a few of its cheapest covering sets (ranked by cost per element covered). All other sets are fixed to 0, the sub-MIP is solved with a cutoff below the incumbent, and the core is grown and re-solved while time remains.",
+   "status": "no_solution",
+   "obj": null,
+   "runtime": 25.59,
+   "error": null,
+   "improved_incumbent": false
+  },
+  {
+   "t": 228.1,
+   "decide_s": 12.2,
+   "kind": "code",
+   "code": "def heuristic(data, ctx, tools):\n    import numpy as np, time\n    t0 = time.time()\n    TL = min(ctx.get('time_limit', 30), tools.time_left() - 3) - 1.5\n    cost = np.array(data['set_cost'], dtype=float)\n    cov = data['element_covered_by']\n    nS = len(cost)\n    ivs = set(tools.int_vars)\n    names = [f\"x_{j}\" for j in range(nS)]\n    if not all(n in ivs for n in names):\n        names = list(tools.int_vars)[:nS]\n    inc = ctx.get('incumbent') or {}\n    lp = ctx.get('root_lp') or {}\n    bobj = ctx.get('incumbent_obj')\n    if not inc or bobj is None:\n        return None\n    intcost = np.allclose(cost, np.round(cost))\n    size = np.zeros(nS)\n    for lst in cov:\n        for j in lst:\n            size[j] += 1\n    ratio = cost / np.maximum(size, 1)\n    S = set(j for j in range(nS) if inc.get(names[j], 0) > 0.5)\n    lpsup = set(j for j in range(nS) if lp.get(names[j], 0) > 1e-6)\n    best = None\n    ks = [14, 20, 28]\n    ki = 0\n    while ki < len(ks):\n        rem = TL - (time.time() - t0)\n        if rem < 4:\n            break\n        k = ks[ki]\n        core = set(S) | lpsup\n        for lst in cov:\n            core.update(sorted(lst, key=lambda j: (ratio[j], cost[j]))[:8])\n        fix = {names[j]: 0.0 for j in range(nS) if j not in core}\n        row = {}\n        rhs = k - len(S)\n        for j in core:\n            row[names[j]] = -1.0 if j in S else 1.0\n        cut = bobj - (0.5 if intcost else 1e-6)\n        tl = min(rem, max(6.0, rem * 0.5)) if ki < len(ks) - 1 else rem\n        try:\n            st, o, a = tools.submip(fix=fix, time_limit=tl, cutoff=cut,\n                                    extra_constraints=[(row, \"<=\", rhs)])\n        except Exception:\n            a = None; o = None\n        if a is not None and o is not None and o < bobj - 1e-9:\n            bobj = o; best = a\n            S = set(j for j in range(nS) if a.get(names[j], 0) > 0.5)\n            # stay at same radius around new center\n        else:\n            ki += 1\n    return best\n",
+   "label": "gen#6",
+   "reason": "P around the incumbent (limit how many set selections may flip), restricted to a core made of the incumbent sets, the root-LP support and the cheapest-ratio sets for each element, and re-centres on any improvement \u2014 a neighbourhood that the earlier tabu search and the plain core sub-MIP did not try.",
+   "status": "no_solution",
+   "obj": null,
+   "runtime": 25.59,
+   "error": null,
+   "improved_incumbent": false
+  },
+  {
+   "t": 266.1,
+   "decide_s": 20.3,
+   "kind": "code",
+   "code": "def heuristic(data, ctx, tools):\n    import numpy as np, time, random\n    t0 = time.time()\n    TL = min(ctx.get('time_limit', 30), tools.time_left() - 2.5) - 1.0\n    if TL < 1:\n        return None\n    rng = tools.rng\n    cost = np.array(data['set_cost'], dtype=float)\n    cov = data['element_covered_by']\n    nS = len(cost); nE = len(cov)\n    ivs = set(tools.int_vars)\n    names = [f\"x_{j}\" for j in range(nS)]\n    if not all(n in ivs for n in names):\n        names = list(tools.int_vars)[:nS]\n    inc = ctx.get('incumbent') or {}\n    lp = ctx.get('root_lp') or {}\n    lpv = np.array([lp.get(names[j], 0.0) for j in range(nS)])\n    sets = [[] for _ in range(nS)]\n    for e, lst in enumerate(cov):\n        for j in lst:\n            sets[j].append(e)\n    if inc:\n        sol = set(j for j in range(nS) if inc.get(names[j], 0) > 0.5)\n    else:\n        sol = set()\n    cnt = np.zeros(nE, dtype=int)\n    for j in sol:\n        for e in sets[j]:\n            cnt[e] += 1\n    bias = 1.0 - 0.3 * np.clip(lpv, 0, 1)\n\n    def repair(sol, cnt, noise):\n        unc = set(np.nonzero(cnt == 0)[0].tolist())\n        while unc:\n            e = next(iter(unc))\n            bestj = None; bs = 1e18\n            cands = set()\n            for e2 in list(unc)[:30]:\n                cands.update(cov[e2])\n            for j in cands:\n                if j in sol:\n                    continue\n                nc = 0\n                for x in sets[j]:\n                    if cnt[x] == 0:\n                        nc += 1\n                if nc == 0:\n                    continue\n                s = cost[j] / nc * bias[j] * (1 + noise * rng.random())\n                if s < bs:\n                    bs = s; bestj = j\n            if bestj is None:\n                bestj = min(cov[e], key=lambda j: cost[j])\n            sol.add(bestj)\n            for x in sets[bestj]:\n                cnt[x] += 1\n                unc.discard(x)\n        # redundancy removal\n        for j in sorted(sol, key=lambda j: -cost[j]):\n            if all(cnt[x] >= 2 for x in sets[j]):\n                sol.discard(j)\n                for x in sets[j]:\n                    cnt[x] -= 1\n\n    repair(sol, cnt, 0.0)\n    cur = sum(cost[j] for j in sol)\n    best = cur; bestsol = set(sol)\n    target = ctx.get('incumbent_obj')\n    target = target if target is not None else float('inf')\n    while time.time() - t0 < TL:\n        sl = list(sol)\n        k = rng.randint(2, 7)\n        seed = rng.choice(sl)\n        # neighbors: sets in sol sharing elements with seed\n        nb = set()\n        for e in sets[seed]:\n            for j in cov[e]:\n                if j in sol and j != seed:\n                    nb.add(j)\n        nb = list(nb)\n        rng.shuffle(nb)\n        rem = [seed] + nb[:k - 1]\n        nsol = set(sol); ncnt = cnt.copy()\n        for j in rem:\n            nsol.discard(j)\n            for x in sets[j]:\n                ncnt[x] -= 1\n        # tabu: temporarily penalize removed\n        old = bias[rem].copy()\n        bias[rem] *= 1.5\n        repair(nsol, ncnt, 0.4)\n        bias[rem] = old\n        c = sum(cost[j] for j in nsol)\n        if c <= cur + 1e-9 or rng.random() < 0.02 and c <= cur + 3:\n            sol, cnt, cur = nsol, ncnt, c\n            if c < best - 1e-9:\n                best = c; bestsol = set(nsol)\n        if rng.random() < 0.01:\n            sol = set(bestsol); cur = best\n            cnt = np.zeros(nE, dtype=int)\n            for j in sol:\n                for e in sets[j]:\n                    cnt[e] += 1\n    if best < target - 1e-9:\n        return {names[j]: (1.0 if j in bestsol else 0.0) for j in range(nS)}\n    return None\n",
+   "label": "gen#7",
+   "reason": " a fast pure-Python iterated destroy-and-repair local search: start from the incumbent, remove a few overlapping sets, greedily repair using cost per newly covered element (nudged by root LP values plus noise), drop redundant sets, and accept equal-or-better or occasionally slightly worse solutions.",
+   "status": "killed",
+   "obj": null,
+   "runtime": null,
+   "error": "timeout or solve finished",
+   "improved_incumbent": false
+  }
+ ],
+ "llm": {
+  "backend": "openai_compat",
+  "model": "aws/claude5_5_opus",
+  "calls": 7,
+  "input_tokens": 21334,
+  "output_tokens": 13129,
+  "latency_s": 133.8
+ }
+}

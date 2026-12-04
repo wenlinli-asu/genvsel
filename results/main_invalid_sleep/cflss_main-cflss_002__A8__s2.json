@@ -1,0 +1,92 @@
+{
+ "stem": "instances/cflss_main/cflss_002",
+ "arm": "A8",
+ "seed": 2,
+ "time_limit": 900.0,
+ "pipeline": 1,
+ "slept_s": 1516.5,
+ "heur_time": 60.0,
+ "wall": 1612.7,
+ "status": "timelimit",
+ "primal": 37713.575776369864,
+ "dual": 36322.11835416171,
+ "gap": 0.038308818022138494,
+ "nodes": 1,
+ "solve_time": 1610.666134,
+ "root_lp_t": 2.85,
+ "root_lp_obj": 36247.13905015524,
+ "improvements": [
+  [
+   0.57,
+   68046.10658806234,
+   "scip"
+  ],
+  [
+   2.9,
+   46728.0042357749,
+   "scip"
+  ],
+  [
+   7.89,
+   45234.970490505875,
+   "scip"
+  ],
+  [
+   692.73,
+   41005.8145812137,
+   "scip"
+  ],
+  [
+   694.02,
+   37713.575776369864,
+   "scip"
+  ]
+ ],
+ "injections": [],
+ "history": [
+  {
+   "t": 2.9,
+   "decide_s": 17.7,
+   "kind": "code",
+   "code": "import math, time\nimport numpy as np\n\ndef heuristic(data, ctx, tools):\n    inc = ctx[\"incumbent\"]\n    if not inc:\n        return None\n    lp = ctx.get(\"root_lp\") or {}\n    t0 = time.time()\n    budget = min(ctx.get(\"time_limit\", 60), 60) - 4\n    cxy = np.array(data[\"customer_xy\"], dtype=float)\n    fxy = np.array(data[\"facility_xy\"], dtype=float)\n    nC, nF = len(cxy), len(fxy)\n\n    yname, xname = {}, {}\n    for v in tools.int_vars:\n        p = v.split(\"_\")\n        if p[0] == \"y\" and len(p) == 2:\n            yname[int(p[1])] = v\n        elif p[0] == \"x\" and len(p) == 3:\n            xname[(int(p[1]), int(p[2]))] = v\n    if not yname or not xname:\n        return None\n\n    cur = {k: int(round(inc[k])) for k in tools.int_vars}\n    best_obj, best = ctx[\"incumbent_obj\"], None\n\n    # centers biased toward customers where LP disagrees with incumbent\n    disagree = []\n    for (i, j), v in xname.items():\n        if v in lp and abs(lp[v] - cur[v]) > 1e-4:\n            disagree.append(i)\n    disagree = list(set(disagree))\n\n    it = 0\n    nf_free, nc_free = 14, 70\n    while time.time() - t0 < budget and tools.time_left() > 5:\n        it += 1\n        if disagree and tools.rng.random() < 0.6:\n            center = cxy[tools.rng.choice(disagree)]\n        else:\n            center = np.array([tools.rng.random(), tools.rng.random()])\n        fd = np.linalg.norm(fxy - center, axis=1)\n        cd = np.linalg.norm(cxy - center, axis=1)\n        Ffree = set(np.argsort(fd)[:nf_free].tolist())\n        Cfree = set(np.argsort(cd)[:nc_free].tolist())\n        assign = {}\n        for (i, j), v in xname.items():\n            if cur[v] == 1:\n                assign[i] = j\n        fix = {}\n        for j, v in yname.items():\n            if j not in Ffree:\n                fix[v] = cur[v]\n        for (i, j), v in xname.items():\n            if i not in Cfree:\n                fix[v] = cur[v]\n            elif j not in Ffree and assign.get(i) != j:\n                fix[v] = 0\n        tl = min(10, budget - (time.time() - t0), tools.time_left() - 3)\n        if tl < 2:\n            break\n        st, obj, sol = tools.submip(fix=fix, cutoff=best_obj - 1e-6, time_limit=tl)\n        if sol is not None and obj is not None and obj < best_obj - 1e-6:\n            best_obj, best = obj, sol\n            cur = {k: int(round(sol[k])) for k in tools.int_vars}\n        else:\n            # grow neighbourhood a bit when failing\n            nf_free = min(nF, nf_free + 2)\n            nc_free = min(nC, nc_free + 8)\n    return best\n",
+   "label": "gen#1",
+   "base": "random_lns",
+   "reason": " 70 customers nearest a random point, biased toward where the root LP disagrees with the incumbent), keeps those customers' assignments restricted to nearby or currently used sites, fixes everything else to the incumbent, and re-solves short sub-MIPs with a cutoff, accepting improvements as it goes.",
+   "t_launch": 20.6,
+   "status": "killed",
+   "obj": null,
+   "runtime": null,
+   "error": "timeout or solve finished",
+   "improved_incumbent": false
+  },
+  {
+   "t": 20.8,
+   "decide_s": 638.0,
+   "kind": "code",
+   "code": "import time\n\ndef heuristic(data, ctx, tools):\n    inc, lp = ctx[\"incumbent\"], ctx[\"root_lp\"]\n    if not inc or not lp:\n        return None\n    t0 = time.time()\n    budget = min(ctx.get(\"time_limit\", 60), 60) - 3\n    best_obj, best = ctx[\"incumbent_obj\"], None\n    cur = dict(inc)\n\n    # Stage 1: classic RINS (agreement fixing)\n    fix = {k: round(cur[k]) for k in tools.int_vars\n           if k in lp and abs(cur[k] - lp[k]) < 1e-3}\n    tl = min(20, budget - (time.time() - t0), tools.time_left() - 3)\n    if tl > 2:\n        st, obj, sol = tools.submip(fix=fix, cutoff=best_obj - 1e-6, time_limit=tl)\n        if sol is not None and obj is not None and obj < best_obj - 1e-6:\n            best_obj, best = obj, sol\n            cur = {k: round(sol[k]) for k in tools.int_vars}\n\n    # Stage 2: looser RINS - only fix agreed zeros on far assignments\n    tc = data[\"transport_cost\"]\n    near = {}\n    for i, row in enumerate(tc):\n        order = sorted(range(len(row)), key=lambda j: row[j])\n        near[i] = set(order[:10])\n    fix = {}\n    for v in tools.int_vars:\n        p = v.split(\"_\")\n        if p[0] == \"x\" and len(p) == 3:\n            i, j = int(p[1]), int(p[2])\n            if round(cur[v]) == 0 and lp.get(v, 0) < 1e-6 and j not in near.get(i, ()):\n                fix[v] = 0\n    tl = min(budget - (time.time() - t0), tools.time_left() - 3)\n    if tl > 3:\n        st, obj, sol = tools.submip(fix=fix, cutoff=best_obj - 1e-6, time_limit=tl)\n        if sol is not None and obj is not None and obj < best_obj - 1e-6:\n            best_obj, best = obj, sol\n    return best\n",
+   "label": "gen#2",
+   "base": "rins",
+   "reason": "s. The first is a tight RINS that fixes every variable where the incumbent and root LP agree, for a quick win. The second is a looser RINS that only fixes x_i_j=0 where both are zero and j is not among customer i's 10 cheapest facilities, which lets facility openings and nearby reassignments change.",
+   "t_launch": 658.8,
+   "status": "killed",
+   "obj": null,
+   "runtime": null,
+   "error": "timeout or solve finished",
+   "improved_incumbent": false
+  },
+  {
+   "t": 659.0,
+   "decide_s": 951.7,
+   "status": "policy_error",
+   "error": "APIConnectionError: Connection error."
+  }
+ ],
+ "llm": {
+  "backend": "openai_compat",
+  "model": "aws/claude5_5_opus",
+  "calls": 2,
+  "input_tokens": 6659,
+  "output_tokens": 3151,
+  "latency_s": 31.4
+ }
+}

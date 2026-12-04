@@ -1,0 +1,370 @@
+{
+ "stem": "instances/cflss_main/cflss_000",
+ "arm": "A8",
+ "seed": 2,
+ "time_limit": 900.0,
+ "pipeline": 1,
+ "slept_s": 218.0,
+ "heur_time": 60.0,
+ "wall": 991.5,
+ "status": "timelimit",
+ "primal": 36560.41376884121,
+ "dual": 35870.799729248276,
+ "gap": 0.019224941869100176,
+ "nodes": 1106,
+ "solve_time": 991.33679,
+ "root_lp_t": 3.11,
+ "root_lp_obj": 35767.47984034381,
+ "improvements": [
+  [
+   0.6,
+   64737.1373392188,
+   "scip"
+  ],
+  [
+   3.14,
+   43923.209771372975,
+   "scip"
+  ],
+  [
+   5.29,
+   41781.83521704801,
+   "scip"
+  ],
+  [
+   29.24,
+   39096.57119933589,
+   "scip"
+  ],
+  [
+   80.97,
+   37465.50895044518,
+   "gen#1"
+  ],
+  [
+   132.87,
+   37008.705335997925,
+   "gen#2"
+  ],
+  [
+   191.25,
+   36735.74576571192,
+   "gen#3"
+  ],
+  [
+   299.53,
+   36708.57900387492,
+   "gen#5"
+  ],
+  [
+   356.04,
+   36680.751485058914,
+   "gen#6"
+  ],
+  [
+   471.19,
+   36672.84881707592,
+   "gen#8"
+  ],
+  [
+   528.81,
+   36644.42564834592,
+   "gen#9"
+  ],
+  [
+   639.0,
+   36640.943804669936,
+   "gen#11"
+  ],
+  [
+   692.93,
+   36560.41376884121,
+   "gen#12"
+  ]
+ ],
+ "injections": [
+  {
+   "t": 80.99,
+   "label": "gen#1",
+   "obj": 37465.5089504453,
+   "accepted": true,
+   "via": "heur"
+  },
+  {
+   "t": 132.89,
+   "label": "gen#2",
+   "obj": 37008.705335998,
+   "accepted": true,
+   "via": "heur"
+  },
+  {
+   "t": 191.26,
+   "label": "gen#3",
+   "obj": 36735.745765712,
+   "accepted": true,
+   "via": "heur"
+  },
+  {
+   "t": 299.55,
+   "label": "gen#5",
+   "obj": 36708.579003875,
+   "accepted": true,
+   "via": "heur"
+  },
+  {
+   "t": 356.06,
+   "label": "gen#6",
+   "obj": 36680.751485059,
+   "accepted": true,
+   "via": "heur"
+  },
+  {
+   "t": 471.21,
+   "label": "gen#8",
+   "obj": 36672.848817076,
+   "accepted": true,
+   "via": "heur"
+  },
+  {
+   "t": 528.83,
+   "label": "gen#9",
+   "obj": 36644.425648346,
+   "accepted": true,
+   "via": "heur"
+  },
+  {
+   "t": 639.01,
+   "label": "gen#11",
+   "obj": 36640.94380467,
+   "accepted": true,
+   "via": "heur"
+  },
+  {
+   "t": 692.94,
+   "label": "gen#12",
+   "obj": 36560.4137688413,
+   "accepted": true,
+   "via": "heur"
+  }
+ ],
+ "history": [
+  {
+   "t": 3.2,
+   "decide_s": 21.1,
+   "kind": "code",
+   "code": "import math, time\n\ndef heuristic(data, ctx, tools):\n    inc = ctx[\"incumbent\"]\n    if not inc:\n        return None\n    t0 = time.time()\n    T = min(ctx.get(\"time_limit\", 60), 60) - 3\n    nC = len(data[\"demand\"]); nF = len(data[\"capacity\"])\n    fxy = data[\"facility_xy\"]\n    ivars = set(tools.int_vars)\n    yname = lambda j: f\"y_{j}\"\n    xname = lambda i, j: f\"x_{i}_{j}\"\n    structured = (yname(0) in ivars) and (xname(0, 0) in ivars)\n    best_obj, best = ctx[\"incumbent_obj\"], None\n    cur = {k: round(inc[k]) for k in tools.int_vars}\n\n    def left():\n        return min(T - (time.time() - t0), tools.time_left() - 2)\n\n    if not structured:\n        frac = 0.85\n        while left() > 3:\n            names = list(tools.int_vars); tools.rng.shuffle(names)\n            fix = {k: cur[k] for k in names[: int(frac * len(names))]}\n            st, obj, sol = tools.submip(fix=fix, cutoff=best_obj, time_limit=min(8, left()))\n            if sol is not None and obj < best_obj - 1e-9:\n                best_obj, best = obj, sol\n                cur = {k: round(sol[k]) for k in tools.int_vars}\n        return best\n\n    # facility distance matrix\n    fd = [[math.hypot(fxy[a][0]-fxy[b][0], fxy[a][1]-fxy[b][1]) for b in range(nF)] for a in range(nF)]\n    lp = ctx.get(\"root_lp\") or {}\n    lp_open = [j for j in range(nF) if lp.get(yname(j), 0) > 0.05]\n    k = 14\n    it = 0\n    while left() > 3:\n        it += 1\n        assign = {}\n        for i in range(nC):\n            for j in range(nF):\n                if cur.get(xname(i, j), 0) > 0.5:\n                    assign[i] = j; break\n        # seed: alternate between open facilities, LP-open facilities, random\n        r = it % 3\n        opens = [j for j in range(nF) if cur.get(yname(j), 0) > 0.5]\n        if r == 0 and opens:\n            seed = tools.rng.choice(opens)\n        elif r == 1 and lp_open:\n            seed = tools.rng.choice(lp_open)\n        else:\n            seed = tools.rng.randrange(nF)\n        Fset = set(sorted(range(nF), key=lambda b: fd[seed][b])[:k])\n        Cset = [i for i in range(nC) if assign.get(i) in Fset]\n        free = set(yname(j) for j in Fset)\n        for i in Cset:\n            for j in Fset:\n                free.add(xname(i, j))\n        fix = {v: cur[v] for v in tools.int_vars if v not in free}\n        st, obj, sol = tools.submip(fix=fix, cutoff=best_obj - 1e-6, time_limit=min(10, left()))\n        if sol is not None and obj is not None and obj < best_obj - 1e-9:\n            best_obj, best = obj, sol\n            cur = {v: round(sol[v]) for v in tools.int_vars}\n        else:\n            k = min(nF, k + 3)\n    return best\n",
+   "label": "gen#1",
+   "base": "random_lns",
+   "reason": "s and their x links) plus every customer the incumbent currently serves from them, fixes everything else to the incumbent, and solves that sub-MIP. The cluster size grows when a neighbourhood yields no improvement, and the search falls back to plain random LNS if the variable names cannot be parsed.",
+   "t_launch": 24.2,
+   "status": "ok",
+   "obj": 37465.5089504453,
+   "runtime": 55.58,
+   "error": null,
+   "improved_incumbent": true
+  },
+  {
+   "t": 24.3,
+   "decide_s": 55.8,
+   "kind": "code",
+   "code": "import time\n\ndef heuristic(data, ctx, tools):\n    inc = ctx[\"incumbent\"]\n    lp = ctx.get(\"root_lp\") or {}\n    if not inc:\n        return None\n    t0 = time.time()\n    nC = len(data[\"demand\"]); nF = len(data[\"capacity\"])\n    tc = data[\"transport_cost\"]\n    ivars = set(tools.int_vars)\n    if \"y_0\" not in ivars or \"x_0_0\" not in ivars:\n        st, obj, sol = tools.submip(\n            fix={k: inc[k] for k in tools.int_vars if abs(inc[k] - lp.get(k, -1)) < 1e-6},\n            cutoff=ctx[\"incumbent_obj\"], time_limit=min(50, tools.time_left() - 3))\n        return sol\n    best_obj, best = ctx[\"incumbent_obj\"], None\n    cur = {k: round(inc[k]) for k in tools.int_vars}\n\n    def left():\n        return min(57 - (time.time() - t0), tools.time_left() - 2)\n\n    for rnd, (kn, thr, tl) in enumerate([(6, 1e-3, 24), (10, 1e-4, 28)]):\n        if left() < 5:\n            break\n        F = set(j for j in range(nF) if lp.get(f\"y_{j}\", 0) > thr or cur.get(f\"y_{j}\", 0) > 0.5)\n        Flist = sorted(F)\n        fix = {}\n        for j in range(nF):\n            if j not in F:\n                fix[f\"y_{j}\"] = 0\n        for i in range(nC):\n            allowed = set()\n            for j in range(nF):\n                if cur.get(f\"x_{i}_{j}\", 0) > 0.5 or lp.get(f\"x_{i}_{j}\", 0) > thr:\n                    allowed.add(j)\n            near = sorted(Flist, key=lambda j: tc[i][j])[:kn]\n            allowed.update(near)\n            for j in range(nF):\n                if j not in allowed or j not in F:\n                    if cur.get(f\"x_{i}_{j}\", 0) > 0.5 and j not in F:\n                        continue  # cannot happen since incumbent-open in F\n                    fix[f\"x_{i}_{j}\"] = 0\n        st, obj, sol = tools.submip(fix=fix, cutoff=best_obj - 1e-6,\n                                    time_limit=max(3, min(tl, left())))\n        if sol is not None and obj is not None and obj < best_obj - 1e-9:\n            best_obj, best = obj, sol\n            cur = {v: round(sol[v]) for v in tools.int_vars}\n    return best\n",
+   "label": "gen#2",
+   "base": "rins",
+   "reason": "leaves closed and the incumbent doesn't use are fixed shut. Each customer's assignment is limited to its incumbent facility, its LP-supported facilities and its cheapest few candidate sites. Two sub-MIPs are chained with a cutoff, and the second widens the neighbourhood around the improved solution.",
+   "t_launch": 80.1,
+   "status": "ok",
+   "obj": 37008.705335998,
+   "runtime": 52.52,
+   "error": null,
+   "improved_incumbent": true
+  },
+  {
+   "t": 80.1,
+   "decide_s": 52.7,
+   "kind": "code",
+   "code": "import math, time\n\ndef heuristic(data, ctx, tools):\n    inc = ctx[\"incumbent\"]\n    if not inc:\n        return None\n    t0 = time.time()\n    T = min(ctx.get(\"time_limit\", 60), 60) - 3\n    nC = len(data[\"demand\"]); nF = len(data[\"capacity\"])\n    fxy = data[\"facility_xy\"]\n    ivars = set(tools.int_vars)\n    yn = lambda j: f\"y_{j}\"\n    xn = lambda i, j: f\"x_{i}_{j}\"\n    best_obj, best = ctx[\"incumbent_obj\"], None\n    cur = {k: round(inc[k]) for k in tools.int_vars}\n\n    def left():\n        return min(T - (time.time() - t0), tools.time_left() - 2)\n\n    if yn(0) not in ivars or xn(0, 0) not in ivars:\n        while left() > 3:\n            names = list(tools.int_vars); tools.rng.shuffle(names)\n            fix = {k: cur[k] for k in names[: int(0.85 * len(names))]}\n            st, obj, sol = tools.submip(fix=fix, cutoff=best_obj, time_limit=min(8, left()))\n            if sol is not None and obj is not None and obj < best_obj - 1e-9:\n                best_obj, best = obj, sol\n                cur = {k: round(sol[k]) for k in tools.int_vars}\n        return best\n\n    fd = [[math.hypot(fxy[a][0]-fxy[b][0], fxy[a][1]-fxy[b][1]) for b in range(nF)] for a in range(nF)]\n    lp = ctx.get(\"root_lp\") or {}\n    k0 = 12\n    k = k0\n    it = 0\n    while left() > 3:\n        it += 1\n        assign = {}\n        for i in range(nC):\n            for j in range(nF):\n                if cur.get(xn(i, j), 0) > 0.5:\n                    assign[i] = j; break\n        # disagreement weights between incumbent and LP\n        w = [abs(cur.get(yn(j), 0) - lp.get(yn(j), 0)) + 0.05 for j in range(nF)]\n        r = it % 3\n        if r == 0:\n            tot = sum(w); u = tools.rng.random() * tot; seed = 0\n            for j in range(nF):\n                u -= w[j]\n                if u <= 0:\n                    seed = j; break\n        elif r == 1:\n            opens = [j for j in range(nF) if cur.get(yn(j), 0) > 0.5]\n            seed = tools.rng.choice(opens) if opens else tools.rng.randrange(nF)\n        else:\n            seed = tools.rng.randrange(nF)\n        Fset = set(sorted(range(nF), key=lambda b: fd[seed][b])[:k])\n        Cset = [i for i in range(nC) if assign.get(i) in Fset]\n        free = set(yn(j) for j in Fset)\n        for i in Cset:\n            for j in Fset:\n                free.add(xn(i, j))\n        fix = {v: cur[v] for v in tools.int_vars if v not in free}\n        st, obj, sol = tools.submip(fix=fix, cutoff=best_obj - 1e-6, time_limit=min(9, left()))\n        if sol is not None and obj is not None and obj < best_obj - 1e-9:\n            best_obj, best = obj, sol\n            cur = {v: round(sol[v]) for v in tools.int_vars}\n            k = k0\n        else:\n            k = min(28, k + 3)\n            if k >= 28:\n                k = k0\n    return best\n",
+   "label": "gen#3",
+   "base": "random_lns",
+   "reason": "es around a seed, and the seed is biased towards sites where the incumbent and root LP disagree on y. The customers served there may only be reassigned within the cluster. k resets to its small size after each improvement and grows after failures, so the sub-MIPs stay small while it keeps polishing.",
+   "t_launch": 132.8,
+   "status": "ok",
+   "obj": 36735.745765712,
+   "runtime": 57.36,
+   "error": null,
+   "improved_incumbent": true
+  },
+  {
+   "t": 132.8,
+   "decide_s": 57.9,
+   "kind": "code",
+   "code": "import time\n\ndef heuristic(data, ctx, tools):\n    inc = ctx[\"incumbent\"]\n    if not inc:\n        return None\n    t0 = time.time()\n    lp = ctx.get(\"root_lp\") or {}\n    nC = len(data[\"demand\"]); nF = len(data[\"capacity\"])\n    tc = data[\"transport_cost\"]\n    ivars = set(tools.int_vars)\n    best_obj, best = ctx[\"incumbent_obj\"], None\n\n    def left():\n        return min(57 - (time.time() - t0), tools.time_left() - 2)\n\n    if \"y_0\" not in ivars or \"x_0_0\" not in ivars:\n        coefs, rhs = {}, 20\n        for v in tools.int_vars:\n            if inc[v] > 0.5:\n                coefs[v] = -1.0; rhs -= 1\n            else:\n                coefs[v] = 1.0\n        st, obj, sol = tools.submip(extra_constraints=[(coefs, \"<=\", rhs)],\n                                    cutoff=best_obj, time_limit=max(3, left()))\n        return sol\n\n    cur = {k: round(inc[k]) for k in tools.int_vars}\n    near = [sorted(range(nF), key=lambda j: tc[i][j])[:10] for i in range(nC)]\n\n    for k, tl in [(4, 25), (6, 28)]:\n        if left() < 5:\n            break\n        fix = {}\n        for i in range(nC):\n            allowed = set(near[i])\n            for j in range(nF):\n                if cur.get(f\"x_{i}_{j}\", 0) > 0.5 or lp.get(f\"x_{i}_{j}\", 0) > 1e-4:\n                    allowed.add(j)\n            for j in range(nF):\n                if j not in allowed:\n                    fix[f\"x_{i}_{j}\"] = 0\n        coefs, rhs = {}, k\n        for j in range(nF):\n            v = f\"y_{j}\"\n            if cur.get(v, 0) > 0.5:\n                coefs[v] = -1.0; rhs -= 1\n            else:\n                coefs[v] = 1.0\n        st, obj, sol = tools.submip(fix=fix, extra_constraints=[(coefs, \"<=\", rhs)],\n                                    cutoff=best_obj - 1e-6,\n                                    time_limit=max(3, min(tl, left())))\n        if sol is not None and obj is not None and obj < best_obj - 1e-9:\n            best_obj, best = obj, sol\n            cur = {v: round(sol[v]) for v in tools.int_vars}\n    return best\n",
+   "label": "gen#4",
+   "base": "local_branching",
+   "reason": "n: apply the local-branching constraint only to the 80 facility-open variables y (Hamming distance k = 4, then k = 6 on the newest incumbent), and shrink each sub-MIP by fixing to 0 every assignment x_i_j except customer i's current facility, its LP-support facilities and its 10 cheapest facilities.",
+   "t_launch": 190.7,
+   "status": "no_solution",
+   "obj": null,
+   "runtime": 53.48,
+   "error": null,
+   "improved_incumbent": false
+  },
+  {
+   "t": 190.7,
+   "decide_s": 53.7,
+   "kind": "code",
+   "code": "import math, time\n\ndef heuristic(data, ctx, tools):\n    inc = ctx[\"incumbent\"]\n    if not inc:\n        return None\n    t0 = time.time()\n    T = min(ctx.get(\"time_limit\", 60), 60) - 3\n    nC = len(data[\"demand\"]); nF = len(data[\"capacity\"])\n    fxy = data[\"facility_xy\"]\n    tc = data[\"transport_cost\"]\n    fc = data[\"fixed_cost\"]; cap = data[\"capacity\"]\n    ivars = set(tools.int_vars)\n    yn = lambda j: f\"y_{j}\"\n    xn = lambda i, j: f\"x_{i}_{j}\"\n    best_obj, best = ctx[\"incumbent_obj\"], None\n    cur = {k: round(inc[k]) for k in tools.int_vars}\n\n    def left():\n        return min(T - (time.time() - t0), tools.time_left() - 2)\n\n    if yn(0) not in ivars or xn(0, 0) not in ivars:\n        while left() > 3:\n            names = list(tools.int_vars); tools.rng.shuffle(names)\n            fix = {k: cur[k] for k in names[: int(0.85 * len(names))]}\n            st, obj, sol = tools.submip(fix=fix, cutoff=best_obj, time_limit=min(8, left()))\n            if sol is not None and obj is not None and obj < best_obj - 1e-9:\n                best_obj, best = obj, sol\n                cur = {k: round(sol[k]) for k in tools.int_vars}\n        return best\n\n    fd = [[math.hypot(fxy[a][0]-fxy[b][0], fxy[a][1]-fxy[b][1]) for b in range(nF)] for a in range(nF)]\n    near_f = [sorted(range(nF), key=lambda b: fd[a][b]) for a in range(nF)]\n    lp = ctx.get(\"root_lp\") or {}\n    k0, kmax = 12, 30\n    k = k0\n    it = 0\n    tried = set()\n    while left() > 3:\n        it += 1\n        assign = {}\n        for i in range(nC):\n            for j in range(nF):\n                if cur.get(xn(i, j), 0) > 0.5:\n                    assign[i] = j; break\n        opens = [j for j in range(nF) if cur.get(yn(j), 0) > 0.5]\n        r = it % 4\n        if r == 0:\n            w = [abs(cur.get(yn(j), 0) - lp.get(yn(j), 0)) + 0.03 for j in range(nF)]\n            tot = sum(w); u = tools.rng.random() * tot; seed = 0\n            for j in range(nF):\n                u -= w[j]\n                if u <= 0:\n                    seed = j; break\n        elif r == 1:\n            seed = tools.rng.choice(opens) if opens else tools.rng.randrange(nF)\n        elif r == 2:\n            # open facility with worst cost per unit of used capacity\n            sc = {}\n            for j in opens:\n                load = sum(data[\"demand\"][i] for i in range(nC) if assign.get(i) == j)\n                tr = sum(tc[i][j] for i in range(nC) if assign.get(i) == j)\n                sc[j] = (fc[j] + tr) / max(load, 1e-6)\n            cand = sorted(sc, key=lambda j: -sc[j])[:8]\n            seed = tools.rng.choice(cand) if cand else tools.rng.randrange(nF)\n        else:\n            seed = tools.rng.randrange(nF)\n        Fset = set(near_f[seed][:k])\n        Cset = [i for i in range(nC) if assign.get(i) in Fset]\n        free = set(yn(j) for j in Fset)\n        for i in Cset:\n            for j in Fset:\n                free.add(xn(i, j))\n        fix = {v: cur[v] for v in tools.int_vars if v not in free}\n        st, obj, sol = tools.submip(fix=fix, cutoff=best_obj - 1e-6,\n                                    time_limit=min(10, left()))\n        if sol is not None and obj is not None and obj < best_obj - 1e-9:\n            best_obj, best = obj, sol\n            cur = {v: round(sol[v]) for v in tools.int_vars}\n            k = k0\n        else:\n            k = k + 3\n            if k > kmax:\n                k = k0\n    return best\n",
+   "label": "gen#5",
+   "base": "random_lns",
+   "reason": "frees a cluster of nearby facilities plus the customers they currently serve, and fixes every other variable to its incumbent value. Seeds rotate between LP-disagreement facilities, open facilities, high-cost open facilities and random sites, and the cluster size adapts between 12 and 30 facilities.",
+   "t_launch": 244.5,
+   "status": "ok",
+   "obj": 36708.579003875,
+   "runtime": 54.38,
+   "error": null,
+   "improved_incumbent": true
+  },
+  {
+   "t": 244.5,
+   "decide_s": 54.6,
+   "kind": "code",
+   "code": "import math, time\n\ndef heuristic(data, ctx, tools):\n    inc = ctx[\"incumbent\"]\n    if not inc:\n        return None\n    t0 = time.time()\n    T = min(ctx.get(\"time_limit\", 60), 60) - 3\n    nC = len(data[\"demand\"]); nF = len(data[\"capacity\"])\n    fxy = data[\"facility_xy\"]; cxy = data[\"customer_xy\"]\n    ivars = set(tools.int_vars)\n    yn = lambda j: f\"y_{j}\"\n    xn = lambda i, j: f\"x_{i}_{j}\"\n    best_obj, best = ctx[\"incumbent_obj\"], None\n    cur = {k: round(inc[k]) for k in tools.int_vars}\n    lp = ctx.get(\"root_lp\") or {}\n\n    def left():\n        return min(T - (time.time() - t0), tools.time_left() - 2)\n\n    if yn(0) not in ivars or xn(0, 0) not in ivars:\n        while left() > 3:\n            names = list(tools.int_vars); tools.rng.shuffle(names)\n            fix = {k: cur[k] for k in names[: int(0.85 * len(names))]}\n            st, obj, sol = tools.submip(fix=fix, cutoff=best_obj, time_limit=min(8, left()))\n            if sol is not None and obj is not None and obj < best_obj - 1e-9:\n                best_obj, best = obj, sol\n                cur = {k: round(sol[k]) for k in tools.int_vars}\n        return best\n\n    rad = 0.22\n    it = 0\n    while left() > 4:\n        it += 1\n        assign = {}\n        for i in range(nC):\n            for j in range(nF):\n                if cur.get(xn(i, j), 0) > 0.5:\n                    assign[i] = j; break\n        # choose center\n        if it % 2 == 0 and lp:\n            w = [abs(cur.get(yn(j), 0) - lp.get(yn(j), 0)) + 0.05 for j in range(nF)]\n            tot = sum(w); u = tools.rng.random() * tot; s = 0\n            for j in range(nF):\n                u -= w[j]\n                if u <= 0:\n                    s = j; break\n            cx, cy = fxy[s][0], fxy[s][1]\n        else:\n            cx, cy = tools.rng.random(), tools.rng.random()\n        Fset = set(j for j in range(nF) if math.hypot(fxy[j][0]-cx, fxy[j][1]-cy) <= rad)\n        if len(Fset) < 4:\n            Fset = set(sorted(range(nF), key=lambda j: math.hypot(fxy[j][0]-cx, fxy[j][1]-cy))[:6])\n        Cset = set(i for i in range(nC)\n                   if assign.get(i) in Fset or math.hypot(cxy[i][0]-cx, cxy[i][1]-cy) <= rad)\n        free = set(yn(j) for j in Fset)\n        for i in Cset:\n            for j in Fset:\n                free.add(xn(i, j))\n            if i in assign:\n                free.add(xn(i, assign[i]))\n        fix = {v: cur[v] for v in tools.int_vars if v not in free}\n        st, obj, sol = tools.submip(fix=fix, cutoff=best_obj - 1e-6,\n                                    time_limit=min(12, left()))\n        if sol is not None and obj is not None and obj < best_obj - 1e-9:\n            best_obj, best = obj, sol\n            cur = {v: round(sol[v]) for v in tools.int_vars}\n        else:\n            rad += 0.03\n            if rad > 0.38:\n                rad = 0.2\n    return best\n",
+   "label": "gen#6",
+   "base": "random_lns",
+   "reason": "int (biased toward facilities where the incumbent and root LP disagree). In that region all facilities can open or close, and the customers in it, or assigned to its facilities, may be reassigned among them. Everything else is fixed to the incumbent, and the region size adapts to success or failure.",
+   "t_launch": 299.1,
+   "status": "ok",
+   "obj": 36680.751485059,
+   "runtime": 56.58,
+   "error": null,
+   "improved_incumbent": true
+  },
+  {
+   "t": 299.2,
+   "decide_s": 56.8,
+   "kind": "code",
+   "code": "import math, time\n\ndef heuristic(data, ctx, tools):\n    inc = ctx[\"incumbent\"]\n    if not inc:\n        return None\n    t0 = time.time()\n    T = min(ctx.get(\"time_limit\", 60), 60) - 3\n    nC = len(data[\"demand\"]); nF = len(data[\"capacity\"])\n    fxy = data[\"facility_xy\"]; tc = data[\"transport_cost\"]\n    fc = data[\"fixed_cost\"]; dem = data[\"demand\"]\n    ivars = set(tools.int_vars)\n    yn = lambda j: f\"y_{j}\"\n    xn = lambda i, j: f\"x_{i}_{j}\"\n    best_obj, best = ctx[\"incumbent_obj\"], None\n    cur = {k: round(inc[k]) for k in tools.int_vars}\n\n    def left():\n        return min(T - (time.time() - t0), tools.time_left() - 2)\n\n    if yn(0) not in ivars or xn(0, 0) not in ivars:\n        while left() > 3:\n            names = list(tools.int_vars); tools.rng.shuffle(names)\n            fix = {k: cur[k] for k in names[: int(0.85 * len(names))]}\n            st, obj, sol = tools.submip(fix=fix, cutoff=best_obj, time_limit=min(8, left()))\n            if sol is not None and obj is not None and obj < best_obj - 1e-9:\n                best_obj, best = obj, sol\n                cur = {k: round(sol[k]) for k in tools.int_vars}\n        return best\n\n    fd = [[math.hypot(fxy[a][0]-fxy[b][0], fxy[a][1]-fxy[b][1]) for b in range(nF)] for a in range(nF)]\n    near_f = [sorted(range(nF), key=lambda b: fd[a][b]) for a in range(nF)]\n    lp = ctx.get(\"root_lp\") or {}\n    k0, kmax = 14, 32\n    k = k0\n    it = 0\n    while left() > 3:\n        it += 1\n        assign = {}\n        for i in range(nC):\n            for j in range(nF):\n                if cur.get(xn(i, j), 0) > 0.5:\n                    assign[i] = j; break\n        opens = [j for j in range(nF) if cur.get(yn(j), 0) > 0.5]\n        r = it % 3\n        if r == 0 and lp:\n            w = [abs(cur.get(yn(j), 0) - lp.get(yn(j), 0)) + 0.03 for j in range(nF)]\n            tot = sum(w); u = tools.rng.random() * tot; seed = 0\n            for j in range(nF):\n                u -= w[j]\n                if u <= 0:\n                    seed = j; break\n        elif r == 1:\n            sc = {}\n            for j in opens:\n                load = sum(dem[i] for i in range(nC) if assign.get(i) == j)\n                tr = sum(tc[i][j] for i in range(nC) if assign.get(i) == j)\n                sc[j] = (fc[j] + tr) / max(load, 1e-6)\n            cand = sorted(sc, key=lambda j: -sc[j])[:10]\n            seed = tools.rng.choice(cand) if cand else tools.rng.randrange(nF)\n        else:\n            seed = tools.rng.choice(opens) if opens else tools.rng.randrange(nF)\n        Fset = set(near_f[seed][:k])\n        # include a second cluster occasionally for long-range swaps\n        if it % 5 == 0:\n            s2 = tools.rng.randrange(nF)\n            Fset |= set(near_f[s2][:6])\n        Cset = [i for i in range(nC) if assign.get(i) in Fset]\n        free = set(yn(j) for j in Fset)\n        for i in Cset:\n            for j in Fset:\n                free.add(xn(i, j))\n        fix = {v: cur[v] for v in tools.int_vars if v not in free}\n        st, obj, sol = tools.submip(fix=fix, cutoff=best_obj - 1e-6,\n                                    time_limit=min(10, left()))\n        if sol is not None and obj is not None and obj < best_obj - 1e-9:\n            best_obj, best = obj, sol\n            cur = {v: round(sol[v]) for v in tools.int_vars}\n            k = k0\n        else:\n            k += 3\n            if k > kmax:\n                k = k0\n    return best\n",
+   "label": "gen#7",
+   "base": "random_lns",
+   "reason": " customers freed), this adds a facility-swap neighbourhood: one open facility is freed together with its customers and the nearby closed facilities. Seeds rotate among LP-disagreement, a random open facility, and high cost-per-load facilities, with the cluster size growing after each failed sub-MIP.",
+   "t_launch": 356.0,
+   "status": "ok",
+   "obj": 36692.916376776,
+   "runtime": 57.27,
+   "error": null,
+   "improved_incumbent": false
+  },
+  {
+   "t": 356.1,
+   "decide_s": 57.6,
+   "kind": "code",
+   "code": "import math, time\n\ndef heuristic(data, ctx, tools):\n    inc = ctx[\"incumbent\"]\n    if not inc:\n        return None\n    t0 = time.time()\n    T = min(ctx.get(\"time_limit\", 60), 60) - 3\n    nC = len(data[\"demand\"]); nF = len(data[\"capacity\"])\n    fxy = data[\"facility_xy\"]; tc = data[\"transport_cost\"]\n    ivars = set(tools.int_vars)\n    yn = lambda j: f\"y_{j}\"\n    xn = lambda i, j: f\"x_{i}_{j}\"\n    best_obj, best = ctx[\"incumbent_obj\"], None\n    cur = {k: round(inc[k]) for k in tools.int_vars}\n    lp = ctx.get(\"root_lp\") or {}\n\n    def left():\n        return min(T - (time.time() - t0), tools.time_left() - 2)\n\n    if yn(0) not in ivars or xn(0, 0) not in ivars:\n        while left() > 3:\n            names = list(tools.int_vars); tools.rng.shuffle(names)\n            fix = {k: cur[k] for k in names[: int(0.85 * len(names))]}\n            st, obj, sol = tools.submip(fix=fix, cutoff=best_obj, time_limit=min(8, left()))\n            if sol is not None and obj is not None and obj < best_obj - 1e-9:\n                best_obj, best = obj, sol\n                cur = {k: round(sol[k]) for k in tools.int_vars}\n        return best\n\n    cheap = [sorted(range(nF), key=lambda j: tc[i][j]) for i in range(nC)]\n\n    def get_assign():\n        a = {}\n        for i in range(nC):\n            for j in range(nF):\n                if cur.get(xn(i, j), 0) > 0.5:\n                    a[i] = j; break\n        return a\n\n    # Phase 1: global sparse neighbourhood (all y free, x restricted to candidate arcs)\n    for kk in (4, 6):\n        if left() < 8:\n            break\n        assign = get_assign()\n        free = set(yn(j) for j in range(nF))\n        for i in range(nC):\n            cand = set(cheap[i][:kk])\n            if i in assign:\n                cand.add(assign[i])\n            for j in range(nF):\n                if lp.get(xn(i, j), 0) > 0.02:\n                    cand.add(j)\n            for j in cand:\n                free.add(xn(i, j))\n        fix = {v: cur[v] for v in tools.int_vars if v not in free}\n        # non-candidate x already at 0 in incumbent, so fixing to cur fixes them to 0\n        st, obj, sol = tools.submip(fix=fix, cutoff=best_obj - 1e-6,\n                                    time_limit=min(20, left() - 2))\n        if sol is not None and obj is not None and obj < best_obj - 1e-9:\n            best_obj, best = obj, sol\n            cur = {v: round(sol[v]) for v in tools.int_vars}\n\n    # Phase 2: regional LNS around facility clusters\n    fd = [[math.hypot(fxy[a][0]-fxy[b][0], fxy[a][1]-fxy[b][1]) for b in range(nF)] for a in range(nF)]\n    near_f = [sorted(range(nF), key=lambda b: fd[a][b]) for a in range(nF)]\n    it = 0\n    while left() > 4:\n        it += 1\n        assign = get_assign()\n        opens = [j for j in range(nF) if cur.get(yn(j), 0) > 0.5]\n        k = tools.rng.choice([12, 16, 20, 24])\n        if it % 2 == 0 and lp:\n            w = [abs(cur.get(yn(j), 0) - lp.get(yn(j), 0)) + 0.03 for j in range(nF)]\n            tot = sum(w); u = tools.rng.random() * tot; seed = 0\n            for j in range(nF):\n                u -= w[j]\n                if u <= 0:\n                    seed = j; break\n        else:\n            seed = tools.rng.choice(opens) if opens else tools.rng.randrange(nF)\n        Fset = set(near_f[seed][:k])\n        if it % 3 == 0:\n            Fset |= set(near_f[tools.rng.randrange(nF)][:8])\n        free = set(yn(j) for j in Fset)\n        for i in range(nC):\n            if assign.get(i) in Fset:\n                for j in Fset:\n                    free.add(xn(i, j))\n        fix = {v: cur[v] for v in tools.int_vars if v not in free}\n        st, obj, sol = tools.submip(fix=fix, cutoff=best_obj - 1e-6,\n                                    time_limit=min(10, left()))\n        if sol is not None and obj is not None and obj < best_obj - 1e-9:\n            best_obj, best = obj, sol\n            cur = {v: round(sol[v]) for v in tools.int_vars}\n    return best\n",
+   "label": "gen#8",
+   "base": "random_lns",
+   "reason": ": random_lns\n\nThis adds a global sparse neighbourhood first, then falls back to regional LNS. The global step frees all facility open/close decisions and lets every customer choose among its current facility, its few cheapest facilities and its LP-supported ones; the regional step uses varied sizes.",
+   "t_launch": 413.7,
+   "status": "ok",
+   "obj": 36672.848817076,
+   "runtime": 56.59,
+   "error": null,
+   "improved_incumbent": true
+  },
+  {
+   "t": 413.7,
+   "decide_s": 56.9,
+   "kind": "code",
+   "code": "import math, time\n\ndef heuristic(data, ctx, tools):\n    inc = ctx[\"incumbent\"]\n    if not inc:\n        return None\n    t0 = time.time()\n    T = min(ctx.get(\"time_limit\", 60), 60) - 3\n    nC = len(data[\"demand\"]); nF = len(data[\"capacity\"])\n    fxy = data[\"facility_xy\"]; cxy = data[\"customer_xy\"]; tc = data[\"transport_cost\"]\n    ivars = set(tools.int_vars)\n    yn = lambda j: f\"y_{j}\"\n    xn = lambda i, j: f\"x_{i}_{j}\"\n    best_obj, best = ctx[\"incumbent_obj\"], None\n    cur = {k: round(inc[k]) for k in tools.int_vars}\n    lp = ctx.get(\"root_lp\") or {}\n\n    def left():\n        return min(T - (time.time() - t0), tools.time_left() - 2)\n\n    if yn(0) not in ivars or xn(0, 0) not in ivars:\n        while left() > 3:\n            names = list(tools.int_vars); tools.rng.shuffle(names)\n            fix = {k: cur[k] for k in names[: int(0.85 * len(names))]}\n            st, obj, sol = tools.submip(fix=fix, cutoff=best_obj, time_limit=min(8, left()))\n            if sol is not None and obj is not None and obj < best_obj - 1e-9:\n                best_obj, best = obj, sol\n                cur = {k: round(sol[k]) for k in tools.int_vars}\n        return best\n\n    def accept(obj, sol):\n        nonlocal best_obj, best, cur\n        if sol is not None and obj is not None and obj < best_obj - 1e-9:\n            best_obj, best = obj, sol\n            cur = {v: round(sol[v]) for v in tools.int_vars}\n            return True\n        return False\n\n    def get_assign():\n        a = {}\n        for i in range(nC):\n            for j in range(nF):\n                if cur.get(xn(i, j), 0) > 0.5:\n                    a[i] = j; break\n        return a\n\n    cheap = [sorted(range(nF), key=lambda j: tc[i][j]) for i in range(nC)]\n\n    # Phase 1: global sparse arcs + y Hamming ball\n    if left() > 15:\n        assign = get_assign()\n        free = set(yn(j) for j in range(nF))\n        for i in range(nC):\n            cand = set(cheap[i][:3])\n            if i in assign:\n                cand.add(assign[i])\n            for j in range(nF):\n                if lp.get(xn(i, j), 0) > 0.05:\n                    cand.add(j)\n            for j in cand:\n                free.add(xn(i, j))\n        fix = {v: cur[v] for v in tools.int_vars if v not in free}\n        coefs, rhs = {}, 6\n        for j in range(nF):\n            if cur[yn(j)] > 0.5:\n                coefs[yn(j)] = -1.0; rhs -= 1\n            else:\n                coefs[yn(j)] = 1.0\n        st, obj, sol = tools.submip(fix=fix, cutoff=best_obj - 1e-6,\n                                    extra_constraints=[(coefs, \"<=\", rhs)],\n                                    time_limit=min(15, left() - 2))\n        accept(obj, sol)\n\n    # Phase 2: spatial disc neighbourhoods\n    while left() > 4:\n        assign = get_assign()\n        c0 = tools.rng.randrange(nC)\n        px, py = cxy[c0][0], cxy[c0][1]\n        r = tools.rng.choice([0.18, 0.22, 0.26, 0.30])\n        Fset = set(j for j in range(nF)\n                   if math.hypot(fxy[j][0]-px, fxy[j][1]-py) <= r + 0.05)\n        if len(Fset) < 6:\n            Fset = set(sorted(range(nF), key=lambda j: math.hypot(fxy[j][0]-px, fxy[j][1]-py))[:10])\n        Cset = set(i for i in range(nC)\n                   if math.hypot(cxy[i][0]-px, cxy[i][1]-py) <= r)\n        Cset |= set(i for i in range(nC) if assign.get(i) in Fset)\n        free = set(yn(j) for j in Fset)\n        for i in Cset:\n            for j in Fset:\n                free.add(xn(i, j))\n            if i in assign:\n                free.add(xn(i, assign[i]))\n        fix = {v: cur[v] for v in tools.int_vars if v not in free}\n        st, obj, sol = tools.submip(fix=fix, cutoff=best_obj - 1e-6,\n                                    time_limit=min(9, left()))\n        accept(obj, sol)\n    return best\n",
+   "label": "gen#9",
+   "base": "random_lns",
+   "reason": "e sub-MIP: all y are free, x is limited to each customer's 3 cheapest arcs plus its current and LP-supported arcs, and a Hamming budget of 6 on y keeps it small. The others are repeated spatial disc neighbourhoods built around customers, which free nearby facilities and every customer touching them.",
+   "t_launch": 470.6,
+   "status": "ok",
+   "obj": 36644.425648346,
+   "runtime": 57.43,
+   "error": null,
+   "improved_incumbent": true
+  },
+  {
+   "t": 470.6,
+   "decide_s": 57.6,
+   "kind": "code",
+   "code": "import math, time\n\ndef heuristic(data, ctx, tools):\n    inc = ctx[\"incumbent\"]\n    if not inc:\n        return None\n    t0 = time.time()\n    T = min(ctx.get(\"time_limit\", 60), 60) - 3\n    nC = len(data[\"demand\"]); nF = len(data[\"capacity\"])\n    fxy = data[\"facility_xy\"]; cxy = data[\"customer_xy\"]; tc = data[\"transport_cost\"]\n    ivars = set(tools.int_vars)\n    yn = lambda j: f\"y_{j}\"\n    xn = lambda i, j: f\"x_{i}_{j}\"\n    best_obj, best = ctx[\"incumbent_obj\"], None\n    cur = {k: round(inc[k]) for k in tools.int_vars}\n    lp = ctx.get(\"root_lp\") or {}\n\n    def left():\n        return min(T - (time.time() - t0), tools.time_left() - 2)\n\n    if yn(0) not in ivars or xn(0, 0) not in ivars:\n        while left() > 3:\n            names = list(tools.int_vars); tools.rng.shuffle(names)\n            fix = {k: cur[k] for k in names[: int(0.85 * len(names))]}\n            st, obj, sol = tools.submip(fix=fix, cutoff=best_obj, time_limit=min(8, left()))\n            if sol is not None and obj is not None and obj < best_obj - 1e-9:\n                best_obj, best = obj, sol\n                cur = {k: round(sol[k]) for k in tools.int_vars}\n        return best\n\n    def accept(obj, sol):\n        nonlocal best_obj, best, cur\n        if sol is not None and obj is not None and obj < best_obj - 1e-9:\n            best_obj, best = obj, sol\n            cur = {v: round(sol[v]) for v in tools.int_vars}\n            return True\n        return False\n\n    def get_assign():\n        a = {}\n        for i in range(nC):\n            for j in range(nF):\n                if cur.get(xn(i, j), 0) > 0.5:\n                    a[i] = j; break\n        return a\n\n    cheap = [sorted(range(nF), key=lambda j: tc[i][j]) for i in range(nC)]\n    fd = [[math.hypot(fxy[a][0]-fxy[b][0], fxy[a][1]-fxy[b][1]) for b in range(nF)] for a in range(nF)]\n    near_f = [sorted(range(nF), key=lambda b: fd[a][b]) for a in range(nF)]\n\n    def solve_free(Fset, Cset, tl):\n        assign = get_assign()\n        Cset = set(Cset) | set(i for i in range(nC) if assign.get(i) in Fset)\n        free = set(yn(j) for j in Fset)\n        for i in Cset:\n            for j in Fset:\n                free.add(xn(i, j))\n            for j in cheap[i][:3]:\n                if j in Fset or cur[yn(j)] > 0.5:\n                    pass\n            if i in assign:\n                free.add(xn(i, assign[i]))\n        # customers whose current facility is outside Fset can only move into Fset\n        fix = {v: cur[v] for v in tools.int_vars if v not in free}\n        st, obj, sol = tools.submip(fix=fix, cutoff=best_obj - 1e-6, time_limit=tl)\n        return accept(obj, sol)\n\n    it = 0\n    while left() > 4:\n        it += 1\n        mode = it % 3\n        assign = get_assign()\n        opens = [j for j in range(nF) if cur[yn(j)] > 0.5]\n        if mode == 1 and opens:\n            # facility swap: one open facility + neighbours, customers of open nbrs\n            s = tools.rng.choice(opens)\n            k = tools.rng.choice([10, 14, 18])\n            Fset = set(near_f[s][:k])\n            if tools.rng.random() < 0.5:\n                s2 = tools.rng.choice(opens)\n                Fset |= set(near_f[s2][:8])\n            solve_free(Fset, [], min(8, left()))\n        elif mode == 2:\n            c0 = tools.rng.randrange(nC)\n            px, py = cxy[c0][0], cxy[c0][1]\n            r = tools.rng.choice([0.2, 0.25, 0.3, 0.35])\n            Fset = set(j for j in range(nF)\n                       if math.hypot(fxy[j][0]-px, fxy[j][1]-py) <= r + 0.05)\n            if len(Fset) < 6:\n                Fset = set(sorted(range(nF), key=lambda j: math.hypot(fxy[j][0]-px, fxy[j][1]-py))[:10])\n            Cset = [i for i in range(nC) if math.hypot(cxy[i][0]-px, cxy[i][1]-py) <= r]\n            solve_free(Fset, Cset, min(9, left()))\n        else:\n            if left() < 8:\n                continue\n            free = set(yn(j) for j in range(nF))\n            kk = tools.rng.choice([3, 4])\n            for i in range(nC):\n                cand = set(cheap[i][:kk])\n                if i in assign:\n                    cand.add(assign[i])\n                for j in range(nF):\n                    if lp.get(xn(i, j), 0) > 0.05:\n                        cand.add(j)\n                for j in cand:\n                    free.add(xn(i, j))\n            fix = {v: cur[v] for v in tools.int_vars if v not in free}\n            coefs, rhs = {}, tools.rng.choice([4, 6, 8])\n            for j in range(nF):\n                if cur[yn(j)] > 0.5:\n                    coefs[yn(j)] = -1.0; rhs -= 1\n                else:\n                    coefs[yn(j)] = 1.0\n            st, obj, sol = tools.submip(fix=fix, cutoff=best_obj - 1e-6,\n                                        extra_constraints=[(coefs, \"<=\", rhs)],\n                                        time_limit=min(12, left() - 1))\n            accept(obj, sol)\n    return best\n",
+   "label": "gen#10",
+   "base": "random_lns",
+   "reason": "ty, its customers, and nearby closed facilities. The second is spatial discs with all customers in the region freed. The third is a short global sparse-arc pass with a y-Hamming-ball limit. Every sub-MIP uses a tight objective cutoff and a short time limit, so many iterations fit in the 60 s budget.",
+   "t_launch": 528.2,
+   "status": "ok",
+   "obj": 36668.351668828,
+   "runtime": 55.12,
+   "error": null,
+   "improved_incumbent": false
+  },
+  {
+   "t": 528.3,
+   "decide_s": 55.4,
+   "kind": "code",
+   "code": "import math, time\n\ndef heuristic(data, ctx, tools):\n    inc = ctx[\"incumbent\"]\n    if not inc:\n        return None\n    t0 = time.time()\n    T = min(ctx.get(\"time_limit\", 60), 60) - 3\n    nC = len(data[\"demand\"]); nF = len(data[\"capacity\"])\n    fxy = data[\"facility_xy\"]; cxy = data[\"customer_xy\"]; tc = data[\"transport_cost\"]\n    ivars = set(tools.int_vars)\n    yn = lambda j: f\"y_{j}\"\n    xn = lambda i, j: f\"x_{i}_{j}\"\n    best_obj, best = ctx[\"incumbent_obj\"], None\n    cur = {k: round(inc[k]) for k in tools.int_vars}\n    lp = ctx.get(\"root_lp\") or {}\n\n    def left():\n        return min(T - (time.time() - t0), tools.time_left() - 2)\n\n    if yn(0) not in ivars or xn(0, 0) not in ivars:\n        while left() > 3:\n            names = list(tools.int_vars); tools.rng.shuffle(names)\n            fix = {k: cur[k] for k in names[: int(0.85 * len(names))]}\n            st, obj, sol = tools.submip(fix=fix, cutoff=best_obj, time_limit=min(8, left()))\n            if sol is not None and obj is not None and obj < best_obj - 1e-9:\n                best_obj, best = obj, sol\n                cur = {k: round(sol[k]) for k in tools.int_vars}\n        return best\n\n    def accept(obj, sol):\n        nonlocal best_obj, best, cur\n        if sol is not None and obj is not None and obj < best_obj - 1e-9:\n            best_obj, best = obj, sol\n            cur = {v: round(sol[v]) for v in tools.int_vars}\n            return True\n        return False\n\n    def get_assign():\n        a = {}\n        for i in range(nC):\n            for j in range(nF):\n                if cur.get(xn(i, j), 0) > 0.5:\n                    a[i] = j; break\n        return a\n\n    cheap = [sorted(range(nF), key=lambda j: tc[i][j]) for i in range(nC)]\n    fd = [[math.hypot(fxy[a][0]-fxy[b][0], fxy[a][1]-fxy[b][1]) for b in range(nF)] for a in range(nF)]\n    near_f = [sorted(range(nF), key=lambda b: fd[a][b]) for a in range(nF)]\n\n    def solve_free(Fset, Cset, tl, extra_cust_arcs=0):\n        assign = get_assign()\n        Cset = set(Cset) | set(i for i in range(nC) if assign.get(i) in Fset)\n        free = set(yn(j) for j in Fset)\n        for i in Cset:\n            for j in Fset:\n                free.add(xn(i, j))\n            # also allow moving to cheap currently-open facilities\n            for j in cheap[i][:extra_cust_arcs]:\n                if cur[yn(j)] > 0.5:\n                    free.add(xn(i, j))\n            if i in assign:\n                free.add(xn(i, assign[i]))\n        fix = {v: cur[v] for v in tools.int_vars if v not in free}\n        st, obj, sol = tools.submip(fix=fix, cutoff=best_obj - 1e-6, time_limit=tl)\n        return accept(obj, sol)\n\n    it = tools.rng.randrange(4)\n    while left() > 4:\n        it += 1\n        mode = it % 4\n        assign = get_assign()\n        opens = [j for j in range(nF) if cur[yn(j)] > 0.5]\n        if mode == 0 and opens:\n            s = tools.rng.choice(opens)\n            k = tools.rng.choice([12, 16, 20, 24])\n            Fset = set(near_f[s][:k])\n            solve_free(Fset, [], min(9, left()), extra_cust_arcs=4)\n        elif mode == 1 and len(opens) >= 2:\n            # two nearby open facilities + closed sites around them\n            s = tools.rng.choice(opens)\n            others = sorted([o for o in opens if o != s], key=lambda o: fd[s][o])\n            s2 = others[min(len(others)-1, tools.rng.randrange(3))]\n            Fset = set(near_f[s][:10]) | set(near_f[s2][:10])\n            solve_free(Fset, [], min(9, left()), extra_cust_arcs=3)\n        elif mode == 2:\n            c0 = tools.rng.randrange(nC)\n            px, py = cxy[c0][0], cxy[c0][1]\n            r = tools.rng.choice([0.22, 0.28, 0.33, 0.38])\n            Fset = set(j for j in range(nF)\n                       if math.hypot(fxy[j][0]-px, fxy[j][1]-py) <= r + 0.05)\n            if len(Fset) < 6:\n                Fset = set(sorted(range(nF), key=lambda j: math.hypot(fxy[j][0]-px, fxy[j][1]-py))[:10])\n            Cset = [i for i in range(nC) if math.hypot(cxy[i][0]-px, cxy[i][1]-py) <= r]\n            solve_free(Fset, Cset, min(10, left()), extra_cust_arcs=2)\n        else:\n            if left() < 9:\n                continue\n            free = set(yn(j) for j in range(nF))\n            kk = tools.rng.choice([3, 4, 5])\n            for i in range(nC):\n                cand = set(cheap[i][:kk])\n                if i in assign:\n                    cand.add(assign[i])\n                for j in range(nF):\n                    if lp.get(xn(i, j), 0) > 0.05:\n                        cand.add(j)\n                for j in cand:\n                    free.add(xn(i, j))\n            fix = {v: cur[v] for v in tools.int_vars if v not in free}\n            coefs, rhs = {}, tools.rng.choice([4, 6])\n            for j in range(nF):\n                if cur[yn(j)] > 0.5:\n                    coefs[yn(j)] = -1.0; rhs -= 1\n                else:\n                    coefs[yn(j)] = 1.0\n            st, obj, sol = tools.submip(fix=fix, cutoff=best_obj - 1e-6,\n                                        extra_constraints=[(coefs, \"<=\", rhs)],\n                                        time_limit=min(12, left() - 1))\n            accept(obj, sol)\n    return best\n",
+   "label": "gen#11",
+   "base": "random_lns",
+   "reason": "wise neighbourhood around two nearby open facilities that frees their customers and nearby closed sites. A third is a spatial disc. The last is a global sparse-arc model with a small Hamming ball on the y's. Each move draws its size randomly, and the search always restarts from the newest incumbent.",
+   "t_launch": 583.7,
+   "status": "ok",
+   "obj": 36640.94380467,
+   "runtime": 55.0,
+   "error": null,
+   "improved_incumbent": true
+  },
+  {
+   "t": 583.7,
+   "decide_s": 55.2,
+   "kind": "code",
+   "code": "import math, time\n\ndef heuristic(data, ctx, tools):\n    inc = ctx[\"incumbent\"]\n    if not inc:\n        return None\n    t0 = time.time()\n    T = min(ctx.get(\"time_limit\", 60), 60) - 3\n    nC = len(data[\"demand\"]); nF = len(data[\"capacity\"])\n    fxy = data[\"facility_xy\"]; cxy = data[\"customer_xy\"]; tc = data[\"transport_cost\"]\n    ivars = set(tools.int_vars)\n    yn = lambda j: f\"y_{j}\"\n    xn = lambda i, j: f\"x_{i}_{j}\"\n    best_obj, best = ctx[\"incumbent_obj\"], None\n    cur = {k: round(inc[k]) for k in tools.int_vars}\n    lp = ctx.get(\"root_lp\") or {}\n\n    def left():\n        return min(T - (time.time() - t0), tools.time_left() - 2)\n\n    if yn(0) not in ivars or xn(0, 0) not in ivars:\n        while left() > 3:\n            names = list(tools.int_vars); tools.rng.shuffle(names)\n            fix = {k: cur[k] for k in names[: int(0.85 * len(names))]}\n            st, obj, sol = tools.submip(fix=fix, cutoff=best_obj, time_limit=min(8, left()))\n            if sol is not None and obj is not None and obj < best_obj - 1e-9:\n                best_obj, best = obj, sol\n                cur = {k: round(sol[k]) for k in tools.int_vars}\n        return best\n\n    def accept(obj, sol):\n        nonlocal best_obj, best, cur\n        if sol is not None and obj is not None and obj < best_obj - 1e-9:\n            best_obj, best = obj, sol\n            cur = {v: round(sol[v]) for v in tools.int_vars}\n            return True\n        return False\n\n    def get_assign():\n        a = {}\n        for i in range(nC):\n            for j in range(nF):\n                if cur.get(xn(i, j), 0) > 0.5:\n                    a[i] = j; break\n        return a\n\n    cheap = [sorted(range(nF), key=lambda j: tc[i][j]) for i in range(nC)]\n    fd = [[math.hypot(fxy[a][0]-fxy[b][0], fxy[a][1]-fxy[b][1]) for b in range(nF)] for a in range(nF)]\n    near_f = [sorted(range(nF), key=lambda b: fd[a][b]) for a in range(nF)]\n\n    def solve_free(Fset, Cset, tl, extra=0):\n        assign = get_assign()\n        Cset = set(Cset) | set(i for i in range(nC) if assign.get(i) in Fset)\n        free = set(yn(j) for j in Fset)\n        for i in Cset:\n            for j in Fset:\n                free.add(xn(i, j))\n            for j in cheap[i][:extra]:\n                if cur[yn(j)] > 0.5:\n                    free.add(xn(i, j))\n            if i in assign:\n                free.add(xn(i, assign[i]))\n        fix = {v: cur[v] for v in tools.int_vars if v not in free}\n        st, obj, sol = tools.submip(fix=fix, cutoff=best_obj - 1e-6, time_limit=tl)\n        return accept(obj, sol)\n\n    it = tools.rng.randrange(5)\n    while left() > 4:\n        it += 1\n        mode = it % 5\n        assign = get_assign()\n        opens = [j for j in range(nF) if cur[yn(j)] > 0.5]\n        if mode == 0 and opens:\n            s = tools.rng.choice(opens)\n            k = tools.rng.choice([14, 18, 22, 26])\n            solve_free(set(near_f[s][:k]), [], min(10, left()), extra=5)\n        elif mode == 1 and len(opens) >= 3:\n            s = tools.rng.choice(opens)\n            others = sorted([o for o in opens if o != s], key=lambda o: fd[s][o])\n            picks = [s] + others[:tools.rng.choice([1, 2])]\n            Fset = set()\n            for p in picks:\n                Fset |= set(near_f[p][:8])\n            solve_free(Fset, [], min(10, left()), extra=4)\n        elif mode == 2:\n            c0 = tools.rng.randrange(nC)\n            px, py = cxy[c0]\n            r = tools.rng.choice([0.25, 0.3, 0.35, 0.42])\n            Fset = set(j for j in range(nF) if math.hypot(fxy[j][0]-px, fxy[j][1]-py) <= r + 0.05)\n            if len(Fset) < 6:\n                Fset = set(sorted(range(nF), key=lambda j: math.hypot(fxy[j][0]-px, fxy[j][1]-py))[:10])\n            Cset = [i for i in range(nC) if math.hypot(cxy[i][0]-px, cxy[i][1]-py) <= r]\n            solve_free(Fset, Cset, min(10, left()), extra=3)\n        elif mode == 3:\n            # pure reassignment among open facilities (generalized assignment polish)\n            if left() < 6:\n                continue\n            free = set()\n            kk = tools.rng.choice([6, 8, 10])\n            for i in range(nC):\n                cnt = 0\n                for j in cheap[i]:\n                    if cur[yn(j)] > 0.5:\n                        free.add(xn(i, j)); cnt += 1\n                        if cnt >= kk:\n                            break\n                if i in assign:\n                    free.add(xn(i, assign[i]))\n            fix = {v: cur[v] for v in tools.int_vars if v not in free}\n            st, obj, sol = tools.submip(fix=fix, cutoff=best_obj - 1e-6, time_limit=min(10, left() - 1))\n            accept(obj, sol)\n        else:\n            if left() < 9:\n                continue\n            free = set(yn(j) for j in range(nF))\n            kk = tools.rng.choice([3, 4, 5])\n            for i in range(nC):\n                cand = set(cheap[i][:kk])\n                if i in assign:\n                    cand.add(assign[i])\n                for j in range(nF):\n                    if lp.get(xn(i, j), 0) > 0.05:\n                        cand.add(j)\n                for j in cand:\n                    free.add(xn(i, j))\n            fix = {v: cur[v] for v in tools.int_vars if v not in free}\n            coefs, rhs = {}, tools.rng.choice([3, 4, 6])\n            for j in range(nF):\n                if cur[yn(j)] > 0.5:\n                    coefs[yn(j)] = -1.0; rhs -= 1\n                else:\n                    coefs[yn(j)] = 1.0\n            st, obj, sol = tools.submip(fix=fix, cutoff=best_obj - 1e-6,\n                                        extra_constraints=[(coefs, \"<=\", rhs)],\n                                        time_limit=min(12, left() - 1))\n            accept(obj, sol)\n    return best\n",
+   "label": "gen#12",
+   "base": "random_lns",
+   "reason": "aphic window, a facility cluster, or a few open/close moves within a local-branching ball. I add a customer-reassignment neighbourhood that frees each customer's cheapest arcs to open facilities only, with all y fixed, so it can polish assignments. Window sizes vary so each run explores differently.",
+   "t_launch": 639.0,
+   "status": "ok",
+   "obj": 36560.4137688413,
+   "runtime": 53.54,
+   "error": null,
+   "improved_incumbent": true
+  },
+  {
+   "t": 639.0,
+   "decide_s": 53.7,
+   "kind": "code",
+   "code": "import math, time\n\ndef heuristic(data, ctx, tools):\n    inc = ctx[\"incumbent\"]\n    if not inc:\n        return None\n    t0 = time.time()\n    T = min(ctx.get(\"time_limit\", 60), 60) - 3\n    nC = len(data[\"demand\"]); nF = len(data[\"capacity\"])\n    fxy = data[\"facility_xy\"]; cxy = data[\"customer_xy\"]; tc = data[\"transport_cost\"]\n    ivars = set(tools.int_vars)\n    yn = lambda j: f\"y_{j}\"\n    xn = lambda i, j: f\"x_{i}_{j}\"\n    best_obj, best = ctx[\"incumbent_obj\"], None\n    cur = {k: round(inc[k]) for k in tools.int_vars}\n    lp = ctx.get(\"root_lp\") or {}\n\n    def left():\n        return min(T - (time.time() - t0), tools.time_left() - 2)\n\n    if yn(0) not in ivars or xn(0, 0) not in ivars:\n        while left() > 3:\n            names = list(tools.int_vars); tools.rng.shuffle(names)\n            fix = {k: cur[k] for k in names[: int(0.85 * len(names))]}\n            st, obj, sol = tools.submip(fix=fix, cutoff=best_obj, time_limit=min(8, left()))\n            if sol is not None and obj is not None and obj < best_obj - 1e-9:\n                best_obj, best = obj, sol\n                cur = {k: round(sol[k]) for k in tools.int_vars}\n        return best\n\n    def accept(obj, sol):\n        nonlocal best_obj, best, cur\n        if sol is not None and obj is not None and obj < best_obj - 1e-9:\n            best_obj, best = obj, sol\n            cur = {v: round(sol[v]) for v in tools.int_vars}\n            return True\n        return False\n\n    def get_assign():\n        a = {}\n        for i in range(nC):\n            for j in range(nF):\n                if cur.get(xn(i, j), 0) > 0.5:\n                    a[i] = j; break\n        return a\n\n    cheap = [sorted(range(nF), key=lambda j: tc[i][j]) for i in range(nC)]\n    fd = [[math.hypot(fxy[a][0]-fxy[b][0], fxy[a][1]-fxy[b][1]) for b in range(nF)] for a in range(nF)]\n    near_f = [sorted(range(nF), key=lambda b: fd[a][b]) for a in range(nF)]\n\n    def solve_free(Fset, Cset, tl, extra=0, extra_cons=None):\n        assign = get_assign()\n        Cset = set(Cset) | set(i for i in range(nC) if assign.get(i) in Fset)\n        free = set(yn(j) for j in Fset)\n        for i in Cset:\n            for j in Fset:\n                free.add(xn(i, j))\n            for j in cheap[i][:extra]:\n                if cur[yn(j)] > 0.5:\n                    free.add(xn(i, j))\n            if i in assign:\n                free.add(xn(i, assign[i]))\n        fix = {v: cur[v] for v in tools.int_vars if v not in free}\n        st, obj, sol = tools.submip(fix=fix, cutoff=best_obj - 1e-6, time_limit=tl,\n                                    extra_constraints=extra_cons)\n        return accept(obj, sol)\n\n    it = tools.rng.randrange(6)\n    while left() > 4:\n        it += 1\n        mode = it % 6\n        assign = get_assign()\n        opens = [j for j in range(nF) if cur[yn(j)] > 0.5]\n        if mode in (0, 3) and opens:\n            s = tools.rng.choice(opens)\n            k = tools.rng.choice([16, 20, 24, 28])\n            solve_free(set(near_f[s][:k]), [], min(9, left()), extra=5)\n        elif mode == 1 and len(opens) >= 3:\n            s = tools.rng.choice(opens)\n            others = sorted([o for o in opens if o != s], key=lambda o: fd[s][o])\n            picks = [s] + others[:tools.rng.choice([1, 2, 3])]\n            Fset = set()\n            for p in picks:\n                Fset |= set(near_f[p][:8])\n            solve_free(Fset, [], min(9, left()), extra=4)\n        elif mode == 2:\n            c0 = tools.rng.randrange(nC)\n            px, py = cxy[c0]\n            r = tools.rng.choice([0.25, 0.3, 0.35, 0.42])\n            Fset = set(j for j in range(nF) if math.hypot(fxy[j][0]-px, fxy[j][1]-py) <= r + 0.05)\n            if len(Fset) < 6:\n                Fset = set(sorted(range(nF), key=lambda j: math.hypot(fxy[j][0]-px, fxy[j][1]-py))[:10])\n            Cset = [i for i in range(nC) if math.hypot(cxy[i][0]-px, cxy[i][1]-py) <= r]\n            solve_free(Fset, Cset, min(9, left()), extra=3)\n        elif mode == 4 and opens:\n            # forced swap: close one open facility, re-optimise its neighbourhood\n            s = tools.rng.choice(opens)\n            Fset = set(near_f[s][:18])\n            solve_free(Fset, [], min(9, left()), extra=5,\n                       extra_cons=[({yn(s): 1.0}, \"<=\", 0)])\n        else:\n            if left() < 9:\n                continue\n            free = set(yn(j) for j in range(nF))\n            kk = tools.rng.choice([3, 4, 5])\n            for i in range(nC):\n                cand = set(cheap[i][:kk])\n                if i in assign:\n                    cand.add(assign[i])\n                cnt = 0\n                for j in cheap[i]:\n                    if cur[yn(j)] > 0.5:\n                        cand.add(j); cnt += 1\n                        if cnt >= 4:\n                            break\n                for j in range(nF):\n                    if lp.get(xn(i, j), 0) > 0.05:\n                        cand.add(j)\n                for j in cand:\n                    free.add(xn(i, j))\n            fix = {v: cur[v] for v in tools.int_vars if v not in free}\n            coefs, rhs = {}, tools.rng.choice([3, 4, 5])\n            for j in range(nF):\n                if cur[yn(j)] > 0.5:\n                    coefs[yn(j)] = -1.0; rhs -= 1\n                else:\n                    coefs[yn(j)] = 1.0\n            st, obj, sol = tools.submip(fix=fix, cutoff=best_obj - 1e-6,\n                                        extra_constraints=[(coefs, \"<=\", rhs)],\n                                        time_limit=min(11, left() - 1))\n            accept(obj, sol)\n    return best\n",
+   "label": "gen#13",
+   "base": "random_lns",
+   "reason": "hat has been improving the incumbent: nearby open/closed sites and their customers are freed and re-solved as sub-MIPs, plus a facility swap move (close one open site and free its neighbourhood) and an occasional global reassignment polish, all with tighter time budgets since only about 260s remain.",
+   "t_launch": 692.7,
+   "status": "killed",
+   "obj": null,
+   "runtime": null,
+   "error": "timeout or solve finished",
+   "improved_incumbent": false
+  },
+  {
+   "t": 692.8,
+   "decide_s": 158.5,
+   "kind": "code",
+   "code": "import math, time\n\ndef heuristic(data, ctx, tools):\n    inc = ctx[\"incumbent\"]\n    if not inc:\n        return None\n    t0 = time.time()\n    T = min(ctx.get(\"time_limit\", 60), 60) - 3\n    nC = len(data[\"demand\"]); nF = len(data[\"capacity\"])\n    fxy = data[\"facility_xy\"]; cxy = data[\"customer_xy\"]; tc = data[\"transport_cost\"]\n    ivars = set(tools.int_vars)\n    yn = lambda j: f\"y_{j}\"\n    xn = lambda i, j: f\"x_{i}_{j}\"\n    best_obj, best = ctx[\"incumbent_obj\"], None\n    cur = {k: round(inc[k]) for k in tools.int_vars}\n    lp = ctx.get(\"root_lp\") or {}\n\n    def left():\n        return min(T - (time.time() - t0), tools.time_left() - 2)\n\n    if yn(0) not in ivars or xn(0, 0) not in ivars:\n        while left() > 3:\n            names = list(tools.int_vars); tools.rng.shuffle(names)\n            fix = {k: cur[k] for k in names[: int(0.85 * len(names))]}\n            st, obj, sol = tools.submip(fix=fix, cutoff=best_obj, time_limit=min(8, left()))\n            if sol is not None and obj is not None and obj < best_obj - 1e-9:\n                best_obj, best = obj, sol\n                cur = {k: round(sol[k]) for k in tools.int_vars}\n        return best\n\n    def accept(obj, sol):\n        nonlocal best_obj, best, cur\n        if sol is not None and obj is not None and obj < best_obj - 1e-9:\n            best_obj, best = obj, sol\n            cur = {v: round(sol[v]) for v in tools.int_vars}\n            return True\n        return False\n\n    def get_assign():\n        a = {}\n        for i in range(nC):\n            for j in range(nF):\n                if cur.get(xn(i, j), 0) > 0.5:\n                    a[i] = j; break\n        return a\n\n    cheap = [sorted(range(nF), key=lambda j: tc[i][j]) for i in range(nC)]\n    fd = [[math.hypot(fxy[a][0]-fxy[b][0], fxy[a][1]-fxy[b][1]) for b in range(nF)] for a in range(nF)]\n    near_f = [sorted(range(nF), key=lambda b: fd[a][b]) for a in range(nF)]\n\n    def solve_free(Fset, Cset, tl, extra=0, extra_cons=None):\n        assign = get_assign()\n        Cset = set(Cset) | set(i for i in range(nC) if assign.get(i) in Fset)\n        free = set(yn(j) for j in Fset)\n        for i in Cset:\n            for j in Fset:\n                free.add(xn(i, j))\n            for j in cheap[i][:extra]:\n                if cur[yn(j)] > 0.5:\n                    free.add(xn(i, j))\n            if i in assign:\n                free.add(xn(i, assign[i]))\n        fix = {v: cur[v] for v in tools.int_vars if v not in free}\n        st, obj, sol = tools.submip(fix=fix, cutoff=best_obj - 1e-6, time_limit=tl,\n                                    extra_constraints=extra_cons)\n        return accept(obj, sol)\n\n    it = tools.rng.randrange(7)\n    while left() > 4:\n        it += 1\n        mode = it % 7\n        assign = get_assign()\n        opens = [j for j in range(nF) if cur[yn(j)] > 0.5]\n        closed = [j for j in range(nF) if cur[yn(j)] < 0.5]\n        if mode in (0, 3) and opens:\n            s = tools.rng.choice(opens)\n            k = tools.rng.choice([20, 24, 28, 32])\n            solve_free(set(near_f[s][:k]), [], min(9, left()), extra=5)\n        elif mode == 1 and len(opens) >= 3:\n            s = tools.rng.choice(opens)\n            others = sorted([o for o in opens if o != s], key=lambda o: fd[s][o])\n            picks = [s] + others[:tools.rng.choice([2, 3])]\n            Fset = set()\n            for p in picks:\n                Fset |= set(near_f[p][:9])\n            solve_free(Fset, [], min(9, left()), extra=4)\n        elif mode == 2:\n            c0 = tools.rng.randrange(nC)\n            px, py = cxy[c0]\n            r = tools.rng.choice([0.3, 0.35, 0.42])\n            Fset = set(j for j in range(nF) if math.hypot(fxy[j][0]-px, fxy[j][1]-py) <= r + 0.05)\n            if len(Fset) < 6:\n                Fset = set(sorted(range(nF), key=lambda j: math.hypot(fxy[j][0]-px, fxy[j][1]-py))[:10])\n            Cset = [i for i in range(nC) if math.hypot(cxy[i][0]-px, cxy[i][1]-py) <= r]\n            solve_free(Fset, Cset, min(9, left()), extra=3)\n        elif mode == 4 and opens:\n            s = tools.rng.choice(opens)\n            Fset = set(near_f[s][:20])\n            solve_free(Fset, [], min(9, left()), extra=5,\n                       extra_cons=[({yn(s): 1.0}, \"<=\", 0)])\n        elif mode == 5 and closed:\n            # forced open: open a closed facility near customers, reoptimise neighbourhood\n            s = tools.rng.choice(closed)\n            Fset = set(near_f[s][:18])\n            solve_free(Fset, [], min(9, left()), extra=5,\n                       extra_cons=[({yn(s): 1.0}, \">=\", 1)])\n        else:\n            if left() < 9:\n                continue\n            free = set(yn(j) for j in range(nF))\n            kk = tools.rng.choice([3, 4, 5])\n            for i in range(nC):\n                cand = set(cheap[i][:kk])\n                if i in assign:\n                    cand.add(assign[i])\n                cnt = 0\n                for j in cheap[i]:\n                    if cur[yn(j)] > 0.5:\n                        cand.add(j); cnt += 1\n                        if cnt >= 4:\n                            break\n                for j in range(nF):\n                    if lp.get(xn(i, j), 0) > 0.05:\n                        cand.add(j)\n                for j in cand:\n                    free.add(xn(i, j))\n            fix = {v: cur[v] for v in tools.int_vars if v not in free}\n            coefs, rhs = {}, tools.rng.choice([4, 5, 6])\n            for j in range(nF):\n                if cur[yn(j)] > 0.5:\n                    coefs[yn(j)] = -1.0; rhs -= 1\n                else:\n                    coefs[yn(j)] = 1.0\n            st, obj, sol = tools.submip(fix=fix, cutoff=best_obj - 1e-6,\n                                        extra_constraints=[(coefs, \"<=\", rhs)],\n                                        time_limit=min(11, left() - 1))\n            accept(obj, sol)\n    return best\n",
+   "label": "gen#14",
+   "base": "random_lns",
+   "reason": "BASE: random_lns\nKeep the structured LNS loop that has been improving the incumbent, and put more weight on facility-swap/close neighbourhoods and on wider open/close moves near the incumbent; this suits late-stage refinement with about 200s remaining.",
+   "t_launch": 851.3,
+   "status": "killed",
+   "obj": null,
+   "runtime": null,
+   "error": "timeout or solve finished",
+   "improved_incumbent": false
+  }
+ ],
+ "llm": {
+  "backend": "openai_compat",
+  "model": "aws/claude5_5_opus",
+  "calls": 15,
+  "input_tokens": 92623,
+  "output_tokens": 30828,
+  "latency_s": 266.8
+ }
+}

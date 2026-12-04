@@ -1,0 +1,396 @@
+{
+ "stem": "instances/cflss_main/cflss_006",
+ "arm": "A4",
+ "seed": 0,
+ "time_limit": 900.0,
+ "pipeline": 1,
+ "slept_s": -0.0,
+ "heur_time": 60.0,
+ "wall": 900.0,
+ "status": "timelimit",
+ "primal": 41631.75617530927,
+ "dual": 41030.843370749004,
+ "gap": 0.014645392470500746,
+ "nodes": 890,
+ "solve_time": 900.001447,
+ "root_lp_t": 1.8,
+ "root_lp_obj": 40880.65605753206,
+ "improvements": [
+  [
+   0.59,
+   82740.2814361347,
+   "scip"
+  ],
+  [
+   1.83,
+   55638.300199359226,
+   "scip"
+  ],
+  [
+   3.07,
+   54289.04499520824,
+   "scip"
+  ],
+  [
+   3.65,
+   52502.97323687323,
+   "scip"
+  ],
+  [
+   9.52,
+   52206.89852989233,
+   "scip"
+  ],
+  [
+   34.82,
+   44273.2438093963,
+   "scip"
+  ],
+  [
+   91.96,
+   44192.27758531227,
+   "gen#1"
+  ],
+  [
+   149.53,
+   42209.20632203025,
+   "gen#2"
+  ],
+  [
+   260.36,
+   42208.43667441026,
+   "gen#4"
+  ],
+  [
+   366.78,
+   41846.381636569764,
+   "gen#6"
+  ],
+  [
+   403.2,
+   41682.67632860126,
+   "gen#7"
+  ],
+  [
+   567.46,
+   41634.48485801627,
+   "gen#10"
+  ],
+  [
+   677.08,
+   41632.500088219276,
+   "gen#12"
+  ],
+  [
+   787.49,
+   41631.75617530927,
+   "gen#14"
+  ]
+ ],
+ "injections": [
+  {
+   "t": 91.98,
+   "label": "gen#1",
+   "obj": 44192.2775853122,
+   "accepted": true,
+   "via": "heur"
+  },
+  {
+   "t": 149.56,
+   "label": "gen#2",
+   "obj": 42209.2063220302,
+   "accepted": true,
+   "via": "heur"
+  },
+  {
+   "t": 260.38,
+   "label": "gen#4",
+   "obj": 42208.4366744102,
+   "accepted": true,
+   "via": "heur"
+  },
+  {
+   "t": 366.8,
+   "label": "gen#6",
+   "obj": 41846.3816365697,
+   "accepted": true,
+   "via": "heur"
+  },
+  {
+   "t": 403.21,
+   "label": "gen#7",
+   "obj": 41682.6763286012,
+   "accepted": true,
+   "via": "heur"
+  },
+  {
+   "t": 567.49,
+   "label": "gen#10",
+   "obj": 41634.4848580162,
+   "accepted": true,
+   "via": "heur"
+  },
+  {
+   "t": 677.11,
+   "label": "gen#12",
+   "obj": 41632.5000882192,
+   "accepted": true,
+   "via": "heur"
+  },
+  {
+   "t": 787.52,
+   "label": "gen#14",
+   "obj": 41631.7561753092,
+   "accepted": true,
+   "via": "heur"
+  }
+ ],
+ "history": [
+  {
+   "t": 1.8,
+   "decide_s": 32.8,
+   "kind": "code",
+   "code": "import numpy as np, time, math\n\ndef heuristic(data, ctx, tools):\n    t0 = time.time()\n    TL = min(ctx.get('time_limit', 60), tools.time_left()) - 3\n    C = np.array(data['transport_cost'], dtype=float)\n    d = np.array(data['demand'], dtype=float)\n    cap = np.array(data['capacity'], dtype=float)\n    f = np.array(data['fixed_cost'], dtype=float)\n    n, m = C.shape\n    def el(): return time.time() - t0\n    order_all = np.argsort(C, axis=1)\n\n    def assign(openset):\n        op = np.array(sorted(openset))\n        if cap[op].sum() < d.sum(): return math.inf, None\n        Co = C[:, op]\n        srt = np.sort(Co, axis=1)\n        reg = srt[:, 1] - srt[:, 0] if len(op) > 1 else srt[:, 0]\n        res = cap[op].copy()\n        a = -np.ones(n, dtype=int)\n        ordc = np.argsort(-(reg * 1.0 + 1e-6 * d))\n        oc = np.argsort(Co, axis=1)\n        for i in ordc:\n            for k in oc[i]:\n                if res[k] >= d[i] - 1e-9:\n                    a[i] = k; res[k] -= d[i]; break\n            if a[i] < 0: return math.inf, None\n        # shift improvement\n        for _ in range(10):\n            imp = False\n            for i in range(n):\n                k0 = a[i]\n                gain = Co[i, k0] - Co[i]\n                ok = (res >= d[i] - 1e-9) & (gain > 1e-9)\n                if ok.any():\n                    k = int(np.argmax(np.where(ok, gain, -1)))\n                    res[k0] += d[i]; res[k] -= d[i]; a[i] = k; imp = True\n            # swap moves\n            for i in range(n):\n                ki = a[i]\n                # candidates j with a[j] != ki\n                kj = a\n                delta = Co[i, kj] + Co[np.arange(n), ki] - Co[i, ki] - Co[np.arange(n), kj]\n                feas = (res[kj] + d - d[i] >= -1e-9) & (res[ki] + d[i] - d >= -1e-9) & (kj != ki)\n                delta = np.where(feas, delta, 0)\n                j = int(np.argmin(delta))\n                if delta[j] < -1e-9:\n                    kjj = a[j]\n                    res[ki] += d[i] - d[j]; res[kjj] += d[j] - d[i]\n                    a[i] = kjj; a[j] = ki; imp = True\n            if not imp: break\n        cost = Co[np.arange(n), a].sum() + f[op].sum()\n        return cost, op[a]\n\n    def build(openset, asg):\n        sol = {}\n        for j in range(m):\n            sol[f\"y_{j}\"] = 1.0 if j in openset else 0.0\n        for i in range(n):\n            for j in range(m):\n                sol[f\"x_{i}_{j}\"] = 1.0 if asg[i] == j else 0.0\n        return sol\n\n    inc = ctx.get('incumbent')\n    if inc:\n        cur = set(j for j in range(m) if inc.get(f\"y_{j}\", 0) > 0.5)\n    else:\n        lp = ctx.get('root_lp') or {}\n        cur = set(j for j in range(m) if lp.get(f\"y_{j}\", 0) > 0.3)\n        while cap[list(cur)].sum() < 1.2 * d.sum() if cur else True:\n            rest = [j for j in range(m) if j not in cur]\n            cur.add(min(rest, key=lambda j: f[j] / cap[j]))\n    best_cost, best_asg = assign(cur)\n    if best_asg is None:\n        cur = set(range(m)); best_cost, best_asg = assign(cur)\n    best_set = set(cur)\n    fd = np.linalg.norm(np.array(data['facility_xy'])[:, None, :2] - np.array(data['facility_xy'])[None, :, :2], axis=2)\n    rng = tools.rng\n    LS_T = TL * 0.45\n    improved = True\n    while improved and el() < LS_T:\n        improved = False\n        moves = []\n        for j in range(m):\n            if j in best_set: moves.append(('c', j, None))\n            else: moves.append(('o', j, None))\n        for j in best_set:\n            for k in np.argsort(fd[j])[1:6]:\n                if k not in best_set: moves.append(('s', j, int(k)))\n        rng.shuffle(moves)\n        for mv in moves:\n            if el() > LS_T: break\n            s = set(best_set)\n            if mv[0] == 'c': s.discard(mv[1])\n            elif mv[0] == 'o': s.add(mv[1])\n            else: s.discard(mv[1]); s.add(mv[2])\n            if not s: continue\n            cst, asg = assign(s)\n            if cst < best_cost - 1e-6:\n                best_cost, best_asg, best_set = cst, asg, s\n                improved = True\n    best_sol = build(best_set, best_asg)\n    try:\n        best_cost = tools.objective(best_sol)\n    except Exception:\n        pass\n    # submip: GAP exact with y fixed\n    try:\n        tl = min(12, TL - el() - 2)\n        if tl > 3:\n            fix = {f\"y_{j}\": (1.0 if j in best_set else 0.0) for j in range(m)}\n            st, obj, a = tools.submip(fix=fix, time_limit=tl, cutoff=best_cost - 1e-6)\n            if a is not None and obj is not None and obj < best_cost:\n                best_cost, best_sol = obj, a\n    except Exception:\n        pass\n    # RINS-like: fix y=0 for facilities not open and with low LP value\n    try:\n        tl = TL - el() - 2\n        if tl > 4:\n            lp = ctx.get('root_lp') or {}\n            cur_open = set(j for j in range(m) if best_sol.get(f\"y_{j}\", 0) > 0.5)\n            fix = {}\n            for j in range(m):\n                if j not in cur_open and lp.get(f\"y_{j}\", 0) < 0.05:\n                    fix[f\"y_{j}\"] = 0.0\n                    for i in range(n): fix[f\"x_{i}_{j}\"] = 0.0\n            st, obj, a = tools.submip(fix=fix, time_limit=tl, cutoff=best_cost - 1e-6)\n            if a is not None and obj is not None and obj < best_cost:\n                best_cost, best_sol = obj, a\n    except Exception:\n        pass\n    return best_sol\n",
+   "label": "gen#1",
+   "reason": "ch candidate set is scored by a regret-greedy capacitated assignment followed by shift and swap repair. The best set found is then polished with sub-MIPs: one fixes the facilities and solves the assignment exactly, and a RINS-style one frees the facilities that the best set and the root LP point to.",
+   "t_launch": 34.7,
+   "status": "ok",
+   "obj": 44192.2775853122,
+   "runtime": 55.34,
+   "error": null,
+   "improved_incumbent": true
+  },
+  {
+   "t": 34.7,
+   "decide_s": 55.6,
+   "kind": "code",
+   "code": "import numpy as np, time\n\ndef heuristic(data, ctx, tools):\n    t0 = time.time()\n    TL = min(ctx.get('time_limit', 60), tools.time_left()) - 3\n    C = np.array(data['transport_cost'], dtype=float)\n    n, m = C.shape\n    lp = ctx.get('root_lp') or {}\n    inc = ctx.get('incumbent') or {}\n    cutoff = ctx.get('incumbent_obj')\n    best_sol, best_obj = None, cutoff\n    inc_open = set(j for j in range(m) if inc.get(f\"y_{j}\", 0) > 0.5)\n    inc_asg = {}\n    for i in range(n):\n        for j in range(m):\n            if inc.get(f\"x_{i}_{j}\", 0) > 0.5:\n                inc_asg[i] = j; break\n\n    def run(lp_thr, K, tl):\n        nonlocal best_sol, best_obj\n        cand = set(j for j in range(m) if lp.get(f\"y_{j}\", 0) >= lp_thr) | inc_open\n        if best_sol is not None:\n            cand |= set(j for j in range(m) if best_sol.get(f\"y_{j}\", 0) > 0.5)\n        cand_l = np.array(sorted(cand))\n        fix = {}\n        for j in range(m):\n            if j not in cand:\n                fix[f\"y_{j}\"] = 0.0\n        for i in range(n):\n            keep = set(cand_l[np.argsort(C[i, cand_l])[:K]].tolist())\n            for j in range(m):\n                if lp.get(f\"x_{i}_{j}\", 0) > 1e-6: keep.add(j)\n            if i in inc_asg: keep.add(inc_asg[i])\n            if best_sol is not None:\n                for j in range(m):\n                    if best_sol.get(f\"x_{i}_{j}\", 0) > 0.5: keep.add(j)\n            for j in range(m):\n                if j not in keep or j not in cand:\n                    if not (i in inc_asg and inc_asg[i] == j):\n                        fix[f\"x_{i}_{j}\"] = 0.0\n        try:\n            co = best_obj - 1e-6 if best_obj is not None else None\n            st, obj, a = tools.submip(fix=fix, time_limit=tl, cutoff=co)\n            if a is not None and obj is not None and (best_obj is None or obj < best_obj - 1e-6):\n                best_obj, best_sol = obj, a\n        except Exception:\n            pass\n\n    rem = TL - (time.time() - t0)\n    if rem > 5:\n        run(0.01, 8, min(25, rem * 0.5))\n    rem = TL - (time.time() - t0)\n    if rem > 5:\n        run(0.0005, 14, rem - 1)\n    return best_sol\n",
+   "label": "gen#2",
+   "reason": "keeps facilities that are open in the incumbent or have LP y \u2265 0.01, keeps for each customer only a few cheap candidate facilities plus any LP-support and incumbent arcs, fixes every other variable to 0, and solves that sub-MIP with the incumbent as cutoff; a second, wider round runs if time allows.",
+   "t_launch": 90.3,
+   "status": "ok",
+   "obj": 42209.2063220302,
+   "runtime": 56.26,
+   "error": null,
+   "improved_incumbent": true
+  },
+  {
+   "t": 90.3,
+   "decide_s": 56.5,
+   "kind": "code",
+   "code": "import numpy as np, time\n\ndef heuristic(data, ctx, tools):\n    t0 = time.time()\n    TL = min(ctx.get('time_limit', 60), tools.time_left()) - 4\n    C = np.array(data['transport_cost'], dtype=float)\n    n, m = C.shape\n    cxy = np.array([p[:2] for p in data['customer_xy']], dtype=float)\n    fxy = np.array([p[:2] for p in data['facility_xy']], dtype=float)\n    inc = ctx.get('incumbent')\n    if not inc:\n        return None\n    best_obj = ctx.get('incumbent_obj')\n    best_sol = dict(inc)\n    if best_obj is None:\n        try: best_obj = tools.objective(best_sol)\n        except Exception: best_obj = None\n    rng = tools.rng\n    found = None\n    it = 0\n    while True:\n        rem = TL - (time.time() - t0)\n        if rem < 4: break\n        it += 1\n        y = np.array([1 if best_sol.get(f\"y_{j}\", 0) > 0.5 else 0 for j in range(m)])\n        asg = np.full(n, -1)\n        for i in range(n):\n            for j in range(m):\n                if best_sol.get(f\"x_{i}_{j}\", 0) > 0.5:\n                    asg[i] = j; break\n        center = fxy[rng.randrange(m)] if rng.random() < 0.6 else cxy[rng.randrange(n)]\n        Kf = rng.choice([12, 16, 20, 24])\n        Kc = rng.choice([60, 80, 100, 120])\n        fd = np.linalg.norm(fxy - center, axis=1)\n        free_f = set(np.argsort(fd)[:Kf].tolist())\n        cd = np.linalg.norm(cxy - center, axis=1)\n        free_c = set(np.argsort(cd)[:Kc].tolist())\n        # also free customers currently assigned to freed facilities\n        for i in range(n):\n            if asg[i] in free_f: free_c.add(i)\n        fix = {}\n        for j in range(m):\n            if j not in free_f:\n                fix[f\"y_{j}\"] = float(y[j])\n        for i in range(n):\n            if i not in free_c:\n                for j in range(m):\n                    fix[f\"x_{i}_{j}\"] = 1.0 if asg[i] == j else 0.0\n            else:\n                for j in range(m):\n                    if j not in free_f and j != asg[i] and y[j] == 0:\n                        fix[f\"x_{i}_{j}\"] = 0.0\n        tl = min(10.0, rem - 1.5)\n        try:\n            co = best_obj - 1e-6 if best_obj is not None else None\n            st, obj, a = tools.submip(fix=fix, time_limit=tl, cutoff=co)\n            if a is not None and obj is not None and (best_obj is None or obj < best_obj - 1e-6):\n                best_obj, best_sol = obj, dict(a)\n                found = dict(a)\n        except Exception:\n            pass\n    return found\n",
+   "label": "gen#3",
+   "reason": "This is a regional large-neighbourhood search around the incumbent: it repeatedly frees a random cluster of nearby facilities and the customers around them, fixes everything else to the incumbent, and re-optimises the cluster with short sub-MIPs, keeping each improvement as the new base.",
+   "t_launch": 146.8,
+   "status": "ok",
+   "obj": 42440.3395801903,
+   "runtime": 54.8,
+   "error": null,
+   "improved_incumbent": false
+  },
+  {
+   "t": 146.8,
+   "decide_s": 55.1,
+   "kind": "code",
+   "code": "import numpy as np, time\n\ndef heuristic(data, ctx, tools):\n    t0 = time.time()\n    TL = min(ctx.get('time_limit', 60), tools.time_left()) - 4\n    C = np.array(data['transport_cost'], dtype=float)\n    n, m = C.shape\n    d = np.array(data['demand'], dtype=float)\n    cap = np.array(data['capacity'], dtype=float)\n    f = np.array(data['fixed_cost'], dtype=float)\n    inc = ctx.get('incumbent')\n    lp = ctx.get('root_lp') or {}\n    if not inc:\n        return None\n    asg = np.full(n, -1)\n    for i in range(n):\n        for j in range(m):\n            if inc.get(f\"x_{i}_{j}\", 0) > 0.5:\n                asg[i] = j; break\n    if (asg < 0).any():\n        return None\n    opn = np.zeros(m, bool)\n    opn[np.unique(asg)] = True\n    load = np.bincount(asg, weights=d, minlength=m)\n\n    def cost(a, o):\n        return f[o].sum() + C[np.arange(n), a].sum()\n    start = cost(asg, opn)\n    eps = 1e-7\n    tl_ls = t0 + min(25, TL * 0.45)\n\n    improved = True\n    while improved and time.time() < tl_ls:\n        improved = False\n        # shift moves\n        for i in range(n):\n            a = asg[i]\n            feas = opn & (load + d[i] <= cap + 1e-9)\n            feas[a] = False\n            if feas.any():\n                cc = np.where(feas, C[i], np.inf)\n                b = int(np.argmin(cc))\n                if cc[b] < C[i, a] - eps:\n                    asg[i] = b; load[a] -= d[i]; load[b] += d[i]; improved = True\n        # swap moves\n        for i in range(n):\n            if time.time() > tl_ls: break\n            a = asg[i]\n            bs = asg\n            delta = C[i, bs] + C[np.arange(n), a] - C[i, a] - C[np.arange(n), bs]\n            ok = (bs != a) & (load[bs] - d + d[i] <= cap[bs] + 1e-9) & (load[a] - d[i] + d <= cap[a] + 1e-9)\n            delta = np.where(ok, delta, np.inf)\n            k = int(np.argmin(delta))\n            if delta[k] < -eps:\n                b = asg[k]\n                asg[i], asg[k] = b, a\n                load[a] += d[k] - d[i]; load[b] += d[i] - d[k]; improved = True\n        # close moves\n        for j in np.where(opn)[0]:\n            if time.time() > tl_ls: break\n            cust = np.where(asg == j)[0]\n            o2 = opn.copy(); o2[j] = False\n            l2 = load.copy(); l2[j] = 0\n            a2 = asg.copy(); ok = True; dl = -f[j]\n            for i in cust[np.argsort(-d[cust])]:\n                feas = o2 & (l2 + d[i] <= cap + 1e-9)\n                if not feas.any(): ok = False; break\n                cc = np.where(feas, C[i], np.inf); b = int(np.argmin(cc))\n                dl += cc[b] - C[i, j]; a2[i] = b; l2[b] += d[i]\n            if ok and dl < -eps:\n                asg, opn, load = a2, o2, l2; improved = True\n        # open moves\n        for j in np.where(~opn)[0]:\n            if time.time() > tl_ls: break\n            sav = C[np.arange(n), asg] - C[:, j]\n            order = np.argsort(-sav)\n            a2 = asg.copy(); l2 = load.copy(); tot = 0.0; lj = 0.0\n            for i in order:\n                if sav[i] <= 0: break\n                if lj + d[i] <= cap[j] + 1e-9:\n                    l2[a2[i]] -= d[i]; a2[i] = j; lj += d[i]; tot += sav[i]\n            l2[j] = lj\n            o2 = opn.copy(); o2[j] = True\n            # close emptied\n            extra = 0.0\n            for k in np.where(o2)[0]:\n                if k != j and l2[k] <= 1e-9:\n                    o2[k] = False; extra += f[k]\n            if tot + extra - f[j] > eps:\n                asg, opn, load = a2, o2, l2; improved = True\n        # cleanup empty\n        for k in np.where(opn)[0]:\n            if load[k] <= 1e-9: opn[k] = False; improved = True\n\n    def mk(a, o):\n        s = {}\n        for j in range(m): s[f\"y_{j}\"] = 1.0 if o[j] else 0.0\n        for i in range(n):\n            for j in range(m): s[f\"x_{i}_{j}\"] = 1.0 if a[i] == j else 0.0\n        return s\n\n    best_obj = cost(asg, opn)\n    ref = ctx.get('incumbent_obj') or start\n    best_sol = mk(asg, opn) if best_obj < ref - 1e-6 else None\n    cur_best = min(best_obj, ref)\n\n    rem = TL - (time.time() - t0)\n    if rem > 6:\n        ly = np.array([lp.get(f\"y_{j}\", 0) for j in range(m)])\n        cand = opn.copy()\n        extra = [j for j in np.argsort(-ly) if not opn[j]][:12]\n        cand[extra] = True\n        # also cheap closed facilities near used ones by fixed/cap ratio\n        ratio = np.where(~cand, f / cap, np.inf)\n        for j in np.argsort(ratio)[:6]:\n            if np.isfinite(ratio[j]): cand[j] = True\n        cl = np.where(cand)[0]\n        fix = {}\n        for j in range(m):\n            if not cand[j]: fix[f\"y_{j}\"] = 0.0\n        for i in range(n):\n            keep = set(cl[np.argsort(C[i, cl])[:9]].tolist()); keep.add(int(asg[i]))\n            for j in range(m):\n                if j not in keep: fix[f\"x_{i}_{j}\"] = 0.0\n        try:\n            st, obj, a = tools.submip(fix=fix, time_limit=rem - 2, cutoff=cur_best - 1e-6)\n            if a is not None and obj is not None and obj < cur_best - 1e-6:\n                best_sol = a\n        except Exception:\n            pass\n    return best_sol\n",
+   "label": "gen#4",
+   "reason": "ch runs a fast numpy local search from the best known solution, using customer shift, customer swap, facility close and facility open moves under single-sourcing capacity checks, then polishes the result with one sub-MIP restricted to promising facilities and each customer's nearest candidate sites.",
+   "t_launch": 201.9,
+   "status": "ok",
+   "obj": 42208.4366744102,
+   "runtime": 54.24,
+   "error": null,
+   "improved_incumbent": true
+  },
+  {
+   "t": 201.9,
+   "decide_s": 54.6,
+   "kind": "code",
+   "code": "import numpy as np, time\n\ndef heuristic(data, ctx, tools):\n    t0 = time.time()\n    TL = min(ctx.get('time_limit', 60), tools.time_left()) - 4\n    C = np.array(data['transport_cost'], dtype=float)\n    n, m = C.shape\n    inc = ctx.get('incumbent')\n    if not inc:\n        return None\n    best_obj = ctx.get('incumbent_obj')\n    best_sol = dict(inc)\n    if best_obj is None:\n        try: best_obj = tools.objective(best_sol)\n        except Exception: return None\n    found = None\n    plans = [(4, 14, 0.45), (6, 12, 1.0)]\n    for k, K, frac in plans:\n        rem = TL - (time.time() - t0)\n        if rem < 6: break\n        y = np.array([1 if best_sol.get(f\"y_{j}\", 0) > 0.5 else 0 for j in range(m)])\n        asg = np.full(n, -1)\n        for i in range(n):\n            for j in range(m):\n                if best_sol.get(f\"x_{i}_{j}\", 0) > 0.5:\n                    asg[i] = j; break\n        fix = {}\n        for i in range(n):\n            keep = set(np.argsort(C[i])[:K].tolist())\n            if asg[i] >= 0: keep.add(int(asg[i]))\n            for j in range(m):\n                if j not in keep:\n                    fix[f\"x_{i}_{j}\"] = 0.0\n        coefs = {}\n        for j in range(m):\n            coefs[f\"y_{j}\"] = -1.0 if y[j] == 1 else 1.0\n        rhs = float(k - int(y.sum()))\n        tl = max(4.0, min(rem - 1.5, rem * frac if frac < 1 else rem - 1.5))\n        try:\n            st, obj, a = tools.submip(fix=fix, time_limit=tl,\n                                      extra_constraints=[(coefs, \"<=\", rhs)],\n                                      cutoff=best_obj - 1e-6)\n            if a is not None and obj is not None and obj < best_obj - 1e-6:\n                best_obj, best_sol = obj, dict(a)\n                found = dict(a)\n        except Exception:\n            pass\n    return found\n",
+   "label": "gen#5",
+   "reason": "This heuristic runs a local-branching sub-MIP: it lets at most k facility open/close decisions differ from the incumbent and limits each customer to its cheapest nearby sites, so the solver can explore multi-facility swaps that one-at-a-time local search misses.",
+   "t_launch": 256.5,
+   "status": "no_solution",
+   "obj": null,
+   "runtime": 54.75,
+   "error": null,
+   "improved_incumbent": false
+  },
+  {
+   "t": 256.5,
+   "decide_s": 55.0,
+   "kind": "code",
+   "code": "import numpy as np, time\n\ndef heuristic(data, ctx, tools):\n    t0 = time.time()\n    TL = min(ctx.get('time_limit', 60), tools.time_left()) - 4\n    C = np.array(data['transport_cost'], dtype=float)\n    n, m = C.shape\n    fxy = np.array(data['facility_xy'], dtype=float)[:, :2]\n    inc = ctx.get('incumbent')\n    if not inc:\n        return None\n    best_obj = ctx.get('incumbent_obj')\n    sol = dict(inc)\n    if best_obj is None:\n        try: best_obj = tools.objective(sol)\n        except Exception: return None\n    rng = tools.rng\n    found = None\n\n    def parse(s):\n        asg = np.full(n, -1)\n        for i in range(n):\n            for j in range(m):\n                if s.get(f\"x_{i}_{j}\", 0) > 0.5:\n                    asg[i] = j; break\n        y = np.array([1 if s.get(f\"y_{j}\", 0) > 0.5 else 0 for j in range(m)])\n        return asg, y\n\n    asg, y = parse(sol)\n    if (asg < 0).any():\n        return None\n    it = 0\n    while True:\n        rem = TL - (time.time() - t0)\n        if rem < 5: break\n        it += 1\n        # center: random open facility (biased) or random facility\n        opens = np.where(y == 1)[0]\n        c = int(rng.choice(list(opens))) if (rng.random() < 0.7 and len(opens)) else rng.randrange(m)\n        sz = rng.randint(10, 16)\n        dist = np.linalg.norm(fxy - fxy[c], axis=1)\n        F = set(np.argsort(dist)[:sz].tolist())\n        if sum(1 for j in F if y[j]) == 0:\n            continue\n        fix = {}\n        for j in range(m):\n            if j not in F:\n                fix[f\"y_{j}\"] = float(y[j])\n        for i in range(n):\n            if asg[i] in F:\n                for j in range(m):\n                    if j not in F:\n                        fix[f\"x_{i}_{j}\"] = 0.0\n            else:\n                for j in range(m):\n                    fix[f\"x_{i}_{j}\"] = 1.0 if j == asg[i] else 0.0\n        tl = max(3.0, min(9.0, rem - 1.5))\n        try:\n            st, obj, a = tools.submip(fix=fix, time_limit=tl, cutoff=best_obj - 1e-6)\n        except Exception:\n            continue\n        if a is not None and obj is not None and obj < best_obj - 1e-6:\n            na, ny = parse(a)\n            if (na < 0).any():\n                continue\n            best_obj = obj; sol = dict(a); found = dict(a)\n            asg, y = na, ny\n    return found\n",
+   "label": "gen#6",
+   "reason": "g the facility-flip local branching, this runs several small geographic-window sub-MIPs: each picks a random spatial cluster of about 10\u201316 facilities, frees their open/close decisions and the customers they serve, fixes everything else to the incumbent, and accepts any improvement before moving on.",
+   "t_launch": 311.5,
+   "status": "ok",
+   "obj": 41846.3816365697,
+   "runtime": 54.7,
+   "error": null,
+   "improved_incumbent": true
+  },
+  {
+   "t": 311.5,
+   "decide_s": 55.1,
+   "kind": "code",
+   "code": "import numpy as np, time\n\ndef heuristic(data, ctx, tools):\n    t0 = time.time()\n    TL = min(ctx.get('time_limit', 60), tools.time_left()) - 4\n    C = np.array(data['transport_cost'], dtype=float)\n    n, m = C.shape\n    d = np.array(data['demand'], dtype=float)\n    cap = np.array(data['capacity'], dtype=float)\n    f = np.array(data['fixed_cost'], dtype=float)\n    fxy = np.array(data['facility_xy'], dtype=float)[:, :2]\n    inc = ctx.get('incumbent')\n    if not inc:\n        return None\n    best_obj = ctx.get('incumbent_obj')\n    if best_obj is None:\n        try: best_obj = tools.objective(inc)\n        except Exception: return None\n    rng = tools.rng\n    asg0 = np.full(n, -1)\n    for i in range(n):\n        for j in range(m):\n            if inc.get(f\"x_{i}_{j}\", 0) > 0.5:\n                asg0[i] = j; break\n    if (asg0 < 0).any(): return None\n    y0 = np.zeros(m, dtype=int); y0[np.unique(asg0)] = 1\n    for j in range(m):\n        if inc.get(f\"y_{j}\", 0) > 0.5: y0[j] = 1\n    ar = np.arange(n)\n\n    def shift(asg, load, y):\n        openm = y == 1\n        for _ in range(6):\n            moved = False\n            for i in rng.sample(range(n), n):\n                a = asg[i]\n                cand = C[i] - C[i, a]\n                ok = openm & (load + d[i] <= cap + 1e-9)\n                ok[a] = False\n                if not ok.any(): continue\n                cv = np.where(ok, cand, np.inf)\n                j = int(np.argmin(cv))\n                if cv[j] < -1e-9:\n                    asg[i] = j; load[a] -= d[i]; load[j] += d[i]; moved = True\n            if not moved: break\n\n    def swaps(asg, load, maxit=40):\n        for _ in range(maxit):\n            A = C[ar, asg]\n            M = C[:, asg]\n            delta = M + M.T - A[:, None] - A[None, :]\n            la = load[asg]; ca = cap[asg]\n            # i goes to asg[k], k goes to asg[i]\n            ok1 = (la[None, :] - d[None, :] + d[:, None]) <= ca[None, :] + 1e-9\n            ok2 = (la[:, None] - d[:, None] + d[None, :]) <= ca[:, None] + 1e-9\n            same = asg[:, None] == asg[None, :]\n            delta = np.where(ok1 & ok2 & ~same, delta, np.inf)\n            idx = int(np.argmin(delta))\n            i, k = divmod(idx, n)\n            if delta[i, k] >= -1e-9: break\n            a, b = asg[i], asg[k]\n            asg[i], asg[k] = b, a\n            load[a] += d[k] - d[i]; load[b] += d[i] - d[k]\n\n    def evaluate(y, start, full=True):\n        asg = start.copy()\n        openm = y == 1\n        if cap[openm].sum() < d.sum(): return None\n        un = [i for i in range(n) if not openm[asg[i]]]\n        load = np.zeros(m)\n        for i in range(n):\n            if openm[asg[i]]: load[asg[i]] += d[i]\n        while un:\n            # regret order\n            best = None\n            for i in un:\n                ok = openm & (load + d[i] <= cap + 1e-9)\n                if not ok.any(): return None\n                cv = np.where(ok, C[i], np.inf)\n                o = np.sort(cv)[:2]\n                r = (o[1] - o[0]) if np.isfinite(o[1]) else 1e18\n                if best is None or r > best[0]:\n                    best = (r, i, int(np.argmin(cv)))\n            _, i, j = best\n            asg[i] = j; load[j] += d[i]; un.remove(i)\n        shift(asg, load, y)\n        if full: swaps(asg, load)\n        cost = f[openm].sum() + C[ar, asg].sum()\n        return cost, asg\n\n    r = evaluate(y0, asg0)\n    if r is None: return None\n    cur_cost, cur_asg = r\n    cur_y = y0.copy()\n    pool = {}\n    found_sol = None\n    LS_END = TL * 0.55\n    fd = np.linalg.norm(fxy[:, None] - fxy[None, :], axis=2)\n    while time.time() - t0 < LS_END:\n        improved = False\n        opens = list(np.where(cur_y == 1)[0]); closed = list(np.where(cur_y == 0)[0])\n        moves = [('c', a, None) for a in opens] + [('o', b, None) for b in closed]\n        for a in opens:\n            near = [b for b in np.argsort(fd[a]) if cur_y[b] == 0][:6]\n            moves += [('s', a, int(b)) for b in near]\n        rng.shuffle(moves)\n        for typ, a, b in moves:\n            if time.time() - t0 > LS_END: break\n            y = cur_y.copy()\n            if typ == 'c': y[a] = 0\n            elif typ == 'o': y[a] = 1\n            else: y[a] = 0; y[b] = 1\n            r = evaluate(y, cur_asg, full=False)\n            if r is None: continue\n            c, asg = r\n            if c < cur_cost + 0.01 * abs(cur_cost):\n                r2 = evaluate(y, asg, full=True)\n                if r2 is None: continue\n                c, asg = r2\n            key = tuple(y.tolist())\n            if key not in pool or pool[key][0] > c: pool[key] = (c, asg.copy())\n            if c < cur_cost - 1e-6:\n                cur_cost, cur_asg, cur_y = c, asg, y\n                improved = True\n                break\n        if not improved: break\n\n    def build(y, asg):\n        s = {}\n        for j in range(m): s[f\"y_{j}\"] = float(y[j])\n        for i in range(n):\n            for j in range(m):\n                s[f\"x_{i}_{j}\"] = 1.0 if asg[i] == j else 0.0\n        return s\n\n    if cur_cost < best_obj - 1e-6:\n        best_obj = cur_cost\n        found_sol = build(cur_y, cur_asg)\n\n    # sub-MIP polish on best configurations with fixed y\n    cands = sorted(pool.items(), key=lambda kv: kv[1][0])\n    tried = set(); ykey0 = tuple(y0.tolist())\n    for key, (c, asg) in cands:\n        rem = TL - (time.time() - t0)\n        if rem < 5: break\n        if key in tried or key == ykey0: continue\n        if c > best_obj * 1.01: break\n        tried.add(key)\n        y = np.array(key)\n        fix = {f\"y_{j}\": float(y[j]) for j in range(m)}\n        openidx = np.where(y == 1)[0]\n        for i in range(n):\n            keep = set(openidx[np.argsort(C[i, openidx])[:8]].tolist()); keep.add(int(asg[i]))\n            for j in range(m):\n                if j not in keep: fix[f\"x_{i}_{j}\"] = 0.0\n        tl = max(3.0, min(12.0, rem - 1.5))\n        try:\n            st, obj, a = tools.submip(fix=fix, time_limit=tl, cutoff=best_obj - 1e-6)\n        except Exception:\n            continue\n        if a is not None and obj is not None and obj < best_obj - 1e-6:\n            best_obj = obj; found_sol = dict(a)\n        if len(tried) >= 4: break\n    return found_sol\n",
+   "label": "gen#7",
+   "reason": "ic runs a fast in-Python local search over which facilities are open (close, open and nearby-swap moves), re-assigning customers each time with regret-greedy insertion followed by shift and pairwise-swap moves, then polishes the best few open-facility configurations with fixed-y assignment sub-MIPs.",
+   "t_launch": 366.6,
+   "status": "ok",
+   "obj": 41682.6763286012,
+   "runtime": 36.19,
+   "error": null,
+   "improved_incumbent": true
+  },
+  {
+   "t": 366.6,
+   "decide_s": 36.5,
+   "kind": "code",
+   "code": "import numpy as np, time\n\ndef heuristic(data, ctx, tools):\n    t0 = time.time()\n    TL = min(ctx.get('time_limit', 60), tools.time_left()) - 4\n    C = np.array(data['transport_cost'], dtype=float)\n    n, m = C.shape\n    fxy = np.array(data['facility_xy'], dtype=float)[:, :2]\n    inc = ctx.get('incumbent')\n    if not inc:\n        return None\n    best_obj = ctx.get('incumbent_obj')\n    if best_obj is None:\n        try: best_obj = tools.objective(inc)\n        except Exception: return None\n    rng = tools.rng\n    found = None\n\n    def parse(s):\n        asg = np.full(n, -1)\n        for i in range(n):\n            for j in range(m):\n                if s.get(f\"x_{i}_{j}\", 0) > 0.5:\n                    asg[i] = j; break\n        y = np.array([1 if s.get(f\"y_{j}\", 0) > 0.5 else 0 for j in range(m)])\n        return asg, y\n\n    asg, y = parse(inc)\n    if (asg < 0).any():\n        return None\n    nearest = np.argmin(C, axis=1)\n    order = np.argsort(C, axis=1)\n    fd = np.linalg.norm(fxy[:, None] - fxy[None, :], axis=2)\n    fails = 0\n    while True:\n        rem = TL - (time.time() - t0)\n        if rem < 5: break\n        opens = np.where(y == 1)[0]\n        c = int(rng.choice(list(opens))) if (rng.random() < 0.6 and len(opens)) else rng.randrange(m)\n        sz = rng.randint(12, 17) + min(fails, 5)\n        F = set(np.argsort(fd[c])[:sz].tolist())\n        if not any(y[j] for j in F):\n            continue\n        fix = {}\n        for j in range(m):\n            if j not in F:\n                fix[f\"y_{j}\"] = float(y[j])\n        for i in range(n):\n            free = (asg[i] in F) or (nearest[i] in F and y[asg[i]] and rng.random() < 0.5 and False)\n            if asg[i] in F or nearest[i] in F:\n                keep = [int(j) for j in order[i] if j in F][:12]\n                keep = set(keep); keep.add(int(asg[i]))\n                if asg[i] not in F:\n                    # customer may leave its outside facility (stays open) or go to F\n                    pass\n                for j in range(m):\n                    if j not in keep:\n                        fix[f\"x_{i}_{j}\"] = 0.0\n            else:\n                for j in range(m):\n                    fix[f\"x_{i}_{j}\"] = 1.0 if j == asg[i] else 0.0\n        tl = max(3.0, min(9.0, rem - 1.5))\n        try:\n            st, obj, a = tools.submip(fix=fix, time_limit=tl, cutoff=best_obj - 1e-6)\n        except Exception:\n            fails += 1\n            continue\n        if a is not None and obj is not None and obj < best_obj - 1e-6:\n            na, ny = parse(a)\n            if (na < 0).any():\n                continue\n            best_obj = obj; found = dict(a)\n            asg, y = na, ny\n            fails = 0\n        else:\n            fails += 1\n    return found\n",
+   "label": "gen#8",
+   "reason": "-MIP that found 41846. Each round frees a larger spatial cluster of 12\u201322 facilities and also frees nearby customers whose closest facility lies in the cluster. Each freed customer may only go to its 12 nearest cluster facilities or its current one. The incumbent is re-anchored on every improvement.",
+   "t_launch": 403.2,
+   "status": "ok",
+   "obj": 41798.5909325927,
+   "runtime": 52.19,
+   "error": null,
+   "improved_incumbent": false
+  },
+  {
+   "t": 403.2,
+   "decide_s": 52.6,
+   "kind": "code",
+   "code": "import numpy as np, time\n\ndef heuristic(data, ctx, tools):\n    t0 = time.time()\n    TL = min(ctx.get('time_limit', 60), tools.time_left()) - 4\n    C = np.array(data['transport_cost'], dtype=float)\n    n, m = C.shape\n    inc = ctx.get('incumbent')\n    if not inc:\n        return None\n    best_obj = ctx.get('incumbent_obj')\n    if best_obj is None:\n        try: best_obj = tools.objective(inc)\n        except Exception: return None\n    lp = ctx.get('root_lp') or {}\n    rng = tools.rng\n    fxy = np.array(data['facility_xy'], dtype=float)[:, :2]\n    fd = np.linalg.norm(fxy[:, None] - fxy[None, :], axis=2)\n    order = np.argsort(C, axis=1)\n\n    def parse(s):\n        asg = np.full(n, -1)\n        for i in range(n):\n            for j in range(m):\n                if s.get(f\"x_{i}_{j}\", 0) > 0.5:\n                    asg[i] = j; break\n        y = np.array([1 if s.get(f\"y_{j}\", 0) > 0.5 else 0 for j in range(m)])\n        return asg, y\n\n    asg, y = parse(inc)\n    if (asg < 0).any():\n        return None\n    ylp = np.array([float(lp.get(f\"y_{j}\", y[j])) for j in range(m)])\n    xlp = {}\n    found = None\n    it = 0\n    fails = 0\n    while True:\n        rem = TL - (time.time() - t0)\n        if rem < 5: break\n        it += 1\n        # free facilities where LP and incumbent disagree, plus random extras\n        disagree = np.abs(ylp - y) > 0.1 + 0.05 * min(fails, 6)\n        free = set(np.where(np.abs(ylp - y) > max(0.02, 0.3 - 0.04 * fails))[0].tolist())\n        # random cluster to diversify\n        c = rng.randrange(m)\n        k = rng.randint(4, 8 + min(fails, 6))\n        free |= set(np.argsort(fd[c])[:k].tolist())\n        # also add some random open facilities' neighbors\n        opens = np.where(y == 1)[0]\n        for _ in range(2):\n            o = int(rng.choice(list(opens)))\n            free |= set(np.argsort(fd[o])[:3].tolist())\n        fix = {}\n        for j in range(m):\n            if j not in free:\n                fix[f\"y_{j}\"] = float(y[j])\n        avail = np.array([(j in free) or y[j] == 1 for j in range(m)])\n        K = 8 + min(fails, 4)\n        for i in range(n):\n            keep = [int(j) for j in order[i] if avail[j]][:K]\n            keep = set(keep); keep.add(int(asg[i]))\n            # customers far from free region with LP agreement: fix\n            near_free = any(j in free for j in keep)\n            if not near_free:\n                for j in range(m):\n                    fix[f\"x_{i}_{j}\"] = 1.0 if j == asg[i] else 0.0\n                continue\n            for j in range(m):\n                if j not in keep:\n                    fix[f\"x_{i}_{j}\"] = 0.0\n        tl = max(3.0, min(12.0, rem - 1.5))\n        try:\n            st, obj, a = tools.submip(fix=fix, time_limit=tl, cutoff=best_obj - 1e-6)\n        except Exception:\n            fails += 1\n            continue\n        if a is not None and obj is not None and obj < best_obj - 1e-6:\n            na, ny = parse(a)\n            if (na < 0).any():\n                fails += 1\n                continue\n            best_obj = obj; found = dict(a)\n            asg, y = na, ny\n            fails = 0\n        else:\n            fails += 1\n    return found\n",
+   "label": "gen#9",
+   "reason": "This round runs a RINS-style loop: it fixes facility variables where the root LP and the incumbent agree, frees the facilities where they disagree plus a random extra set, and solves restricted sub-MIPs, adopting each improvement as the new incumbent.",
+   "t_launch": 455.9,
+   "status": "no_solution",
+   "obj": null,
+   "runtime": 54.94,
+   "error": null,
+   "improved_incumbent": false
+  },
+  {
+   "t": 455.9,
+   "decide_s": 55.4,
+   "kind": "code",
+   "code": "import numpy as np, time\n\ndef heuristic(data, ctx, tools):\n    t0 = time.time()\n    TL = min(ctx.get('time_limit', 60), tools.time_left()) - 4\n    C = np.array(data['transport_cost'], dtype=float)\n    n, m = C.shape\n    d = np.array(data['demand'], dtype=float)\n    cap = np.array(data['capacity'], dtype=float)\n    f = np.array(data['fixed_cost'], dtype=float)\n    fxy = np.array(data['facility_xy'], dtype=float)[:, :2]\n    fd = np.linalg.norm(fxy[:, None] - fxy[None, :], axis=2)\n    inc = ctx.get('incumbent')\n    if not inc:\n        return None\n    inc_obj = ctx.get('incumbent_obj')\n    rng = tools.rng\n    asg = np.full(n, -1)\n    for i in range(n):\n        for j in range(m):\n            if inc.get(f\"x_{i}_{j}\", 0) > 0.5:\n                asg[i] = j; break\n    if (asg < 0).any():\n        return None\n    y = np.zeros(m, dtype=int); y[np.unique(asg)] = 1\n    ar = np.arange(n)\n\n    def cost(asg, y):\n        return f[y == 1].sum() + C[ar, asg].sum()\n\n    def loads(asg):\n        return np.bincount(asg, weights=d, minlength=m)\n\n    def polish(asg, y, maxit=400):\n        asg = asg.copy(); load = loads(asg)\n        for _ in range(maxit):\n            Cur = C[ar, asg]\n            resid = cap - load\n            D = C - Cur[:, None]\n            mask = (y[None, :] == 1) & (resid[None, :] >= d[:, None] - 1e-9)\n            D = np.where(mask, D, np.inf); D[ar, asg] = np.inf\n            k = np.argmin(D); i, j = divmod(int(k), m)\n            if D[i, j] < -1e-9:\n                load[asg[i]] -= d[i]; load[j] += d[i]; asg[i] = j; continue\n            Cib = C[:, asg]\n            delta = Cib + Cib.T - Cur[:, None] - Cur[None, :]\n            rA = resid[asg]\n            feas = (rA[None, :] + d[None, :] - d[:, None] >= -1e-9) & (rA[:, None] + d[:, None] - d[None, :] >= -1e-9)\n            feas &= asg[:, None] != asg[None, :]\n            delta = np.where(feas, delta, np.inf)\n            k = np.argmin(delta); i, k2 = divmod(int(k), n)\n            if delta[i, k2] < -1e-9:\n                a, b = asg[i], asg[k2]\n                load[a] += d[k2] - d[i]; load[b] += d[i] - d[k2]\n                asg[i], asg[k2] = b, a; continue\n            break\n        return asg\n\n    def trial(asg, y, close=None, opn=None):\n        y2 = y.copy(); asg2 = asg.copy()\n        if opn is not None: y2[opn] = 1\n        if close is not None: y2[close] = 0\n        if y2.sum() == 0 or cap[y2 == 1].sum() < d.sum(): return None\n        load = loads(asg2)\n        if close is not None:\n            disp = np.where(asg2 == close)[0]\n            load[close] = 0\n            for i in disp[np.argsort(-d[disp])]:\n                cs = np.where((y2 == 1) & (cap - load >= d[i] - 1e-9), C[i], np.inf)\n                j = int(np.argmin(cs))\n                if not np.isfinite(cs[j]): return None\n                asg2[i] = j; load[j] += d[i]\n        if opn is not None:\n            sav = C[ar, asg2] - C[:, opn]\n            for i in np.argsort(-sav):\n                if sav[i] <= 0: break\n                if load[opn] + d[i] <= cap[opn] + 1e-9:\n                    load[asg2[i]] -= d[i]; load[opn] += d[i]; asg2[i] = opn\n        asg2 = polish(asg2, y2)\n        y2 = np.zeros(m, dtype=int); y2[np.unique(asg2)] = 1\n        return asg2, y2\n\n    asg = polish(asg, y)\n    cur = cost(asg, y)\n    best = (cur, asg.copy(), y.copy())\n    LS_END = TL - 14\n    stall = 0\n    while time.time() - t0 < LS_END:\n        moves = []\n        opens = np.where(y == 1)[0]; closed = np.where(y == 0)[0]\n        for j in opens: moves.append((int(j), None))\n        for j in closed: moves.append((None, int(j)))\n        for a in opens:\n            for b in np.argsort(fd[a])[1:6]:\n                if y[b] == 0: moves.append((int(a), int(b)))\n        rng.shuffle(moves)\n        improved = False\n        for (cl, op) in moves:\n            if time.time() - t0 > LS_END: break\n            r = trial(asg, y, cl, op)\n            if r is None: continue\n            c2 = cost(*r)\n            if c2 < cur - 1e-6:\n                asg, y = r; cur = c2; improved = True\n                if cur < best[0] - 1e-6:\n                    best = (cur, asg.copy(), y.copy())\n        if not improved:\n            # perturb from best\n            asg, y, cur = best[1].copy(), best[2].copy(), best[0]\n            for _ in range(rng.randint(1, 3)):\n                opens = np.where(y == 1)[0]; closed = np.where(y == 0)[0]\n                a = int(rng.choice(list(opens)))\n                cand = [int(b) for b in np.argsort(fd[a])[1:8] if y[b] == 0]\n                b = rng.choice(cand) if cand and rng.random() < 0.7 else (int(rng.choice(list(closed))) if len(closed) else None)\n                r = trial(asg, y, a if rng.random() < 0.8 else None, b)\n                if r is not None:\n                    asg, y = r; cur = cost(asg, y)\n\n    bc, basg, by = best\n    found = None\n    target = inc_obj if inc_obj is not None else np.inf\n    if bc < target - 1e-6:\n        found = {}\n        for i in range(n):\n            for j in range(m):\n                found[f\"x_{i}_{j}\"] = 1.0 if basg[i] == j else 0.0\n        for j in range(m):\n            found[f\"y_{j}\"] = float(by[j])\n        target = bc\n    # GAP submip with y fixed\n    rem = TL - (time.time() - t0)\n    if rem > 4:\n        fix = {}\n        for j in range(m): fix[f\"y_{j}\"] = float(by[j])\n        order = np.argsort(C, axis=1)\n        for i in range(n):\n            keep = set([int(j) for j in order[i] if by[j] == 1][:15]); keep.add(int(basg[i]))\n            for j in range(m):\n                if j not in keep: fix[f\"x_{i}_{j}\"] = 0.0\n        try:\n            st, obj, a = tools.submip(fix=fix, time_limit=max(2.0, rem - 1.5), cutoff=target - 1e-6)\n            if a is not None and obj is not None and obj < target - 1e-6:\n                found = dict(a)\n        except Exception:\n            pass\n    return found\n",
+   "label": "gen#10",
+   "reason": "er shift and swap moves plus facility close, open and swap moves with greedy reassignment and capacity checks. The sub-MIP fixes the open facility set and re-optimizes the assignment over each customer's nearest open sites; this replaces the earlier facility-cluster LNS sub-MIPs, which have stalled.",
+   "t_launch": 511.3,
+   "status": "ok",
+   "obj": 41634.4848580162,
+   "runtime": 54.89,
+   "error": null,
+   "improved_incumbent": true
+  },
+  {
+   "t": 511.4,
+   "decide_s": 55.3,
+   "kind": "code",
+   "code": "import numpy as np, time\n\ndef heuristic(data, ctx, tools):\n    t0 = time.time()\n    TL = min(ctx.get('time_limit', 60), tools.time_left()) - 4\n    C = np.array(data['transport_cost'], dtype=float)\n    n, m = C.shape\n    inc = ctx.get('incumbent')\n    if not inc:\n        return None\n    best_obj = ctx.get('incumbent_obj')\n    if best_obj is None:\n        try: best_obj = tools.objective(inc)\n        except Exception: return None\n    order = np.argsort(C, axis=1)\n\n    def parse(s):\n        asg = np.full(n, -1)\n        for i in range(n):\n            for j in range(m):\n                if s.get(f\"x_{i}_{j}\", 0) > 0.5:\n                    asg[i] = j; break\n        y = np.array([1 if s.get(f\"y_{j}\", 0) > 0.5 else 0 for j in range(m)])\n        return asg, y\n\n    asg, y = parse(inc)\n    if (asg < 0).any():\n        return None\n    found = None\n    k = 3\n    K = 10\n    rounds = 0\n    while True:\n        rem = TL - (time.time() - t0)\n        if rem < 6: break\n        rounds += 1\n        # local branching on y\n        coefs = {}\n        nopen = 0\n        for j in range(m):\n            if y[j] == 1:\n                coefs[f\"y_{j}\"] = -1.0; nopen += 1\n            else:\n                coefs[f\"y_{j}\"] = 1.0\n        extra = [(coefs, \"<=\", float(k - nopen))]\n        fix = {}\n        for i in range(n):\n            keep = set(int(j) for j in order[i][:K])\n            keep.add(int(asg[i]))\n            # also keep nearest currently-open facilities\n            cnt = 0\n            for j in order[i]:\n                if y[j] == 1:\n                    keep.add(int(j)); cnt += 1\n                    if cnt >= 5: break\n            for j in range(m):\n                if j not in keep:\n                    fix[f\"x_{i}_{j}\"] = 0.0\n        tl = max(4.0, min(28.0 if rounds == 1 else 20.0, rem - 1.5))\n        try:\n            st, obj, a = tools.submip(fix=fix, time_limit=tl, extra_constraints=extra,\n                                      cutoff=best_obj - 1e-6)\n        except Exception:\n            st, obj, a = None, None, None\n        if a is not None and obj is not None and obj < best_obj - 1e-6:\n            na, ny = parse(a)\n            if (na < 0).any():\n                break\n            best_obj = obj; found = dict(a); asg, y = na, ny\n        else:\n            # diversify: widen neighborhood\n            k = k + 1 if k < 5 else 2\n            K = min(K + 2, 16)\n    return found\n",
+   "label": "gen#11",
+   "reason": "This version runs a local-branching sub-MIP: it allows at most k facility open/close flips from the incumbent, limits each customer to its ~10 cheapest sites, and re-centres and repeats whenever it finds an improvement.",
+   "t_launch": 566.6,
+   "status": "no_solution",
+   "obj": null,
+   "runtime": 54.67,
+   "error": null,
+   "improved_incumbent": false
+  },
+  {
+   "t": 566.7,
+   "decide_s": 55.0,
+   "kind": "code",
+   "code": "import numpy as np, time\n\ndef heuristic(data, ctx, tools):\n    t0 = time.time()\n    TL = min(ctx.get('time_limit', 60), tools.time_left()) - 4\n    C = np.array(data['transport_cost'], dtype=float)\n    n, m = C.shape\n    fxy = np.array(data['facility_xy'], dtype=float)[:, :2]\n    fd = np.linalg.norm(fxy[:, None] - fxy[None, :], axis=2)\n    inc = ctx.get('incumbent')\n    if not inc:\n        return None\n    best_obj = ctx.get('incumbent_obj')\n    if best_obj is None:\n        try: best_obj = tools.objective(inc)\n        except Exception: return None\n    rng = tools.rng\n\n    def parse(s):\n        asg = np.full(n, -1)\n        for i in range(n):\n            for j in range(m):\n                if s.get(f\"x_{i}_{j}\", 0) > 0.5:\n                    asg[i] = j; break\n        y = np.zeros(m, dtype=int)\n        for j in range(m):\n            if s.get(f\"y_{j}\", 0) > 0.5: y[j] = 1\n        y[np.unique(asg[asg >= 0])] = 1\n        return asg, y\n\n    asg, y = parse(inc)\n    if (asg < 0).any():\n        return None\n    found = None\n    used_centers = set()\n    while True:\n        rem = TL - (time.time() - t0)\n        if rem < 6: break\n        opens = [int(j) for j in np.where(y == 1)[0]]\n        cands = [j for j in opens if j not in used_centers] or opens\n        c = int(rng.choice(cands)); used_centers.add(c)\n        R = rng.randint(15, 25)\n        region = set(int(j) for j in np.argsort(fd[c])[:R])\n        cust = [i for i in range(n) if int(asg[i]) in region]\n        fix = {}\n        for j in range(m):\n            if j not in region:\n                fix[f\"y_{j}\"] = float(y[j])\n        cs = set(cust)\n        reg_list = np.array(sorted(region))\n        for i in range(n):\n            if i in cs:\n                ordr = reg_list[np.argsort(C[i, reg_list])]\n                keep = set(int(j) for j in ordr[:12]); keep.add(int(asg[i]))\n                for j in range(m):\n                    if j not in keep:\n                        fix[f\"x_{i}_{j}\"] = 0.0\n            else:\n                for j in range(m):\n                    fix[f\"x_{i}_{j}\"] = 1.0 if asg[i] == j else 0.0\n        tl = max(4.0, min(13.0, rem - 1.5))\n        try:\n            st, obj, a = tools.submip(fix=fix, time_limit=tl, cutoff=best_obj - 1e-6)\n        except Exception:\n            st, obj, a = None, None, None\n        if a is not None and obj is not None and obj < best_obj - 1e-6:\n            na, ny = parse(a)\n            if (na < 0).any():\n                continue\n            best_obj = obj; found = dict(a); asg, y = na, ny\n            used_centers = set()\n    return found\n",
+   "label": "gen#12",
+   "reason": "This is a proximity-based LNS: each round picks a random spatial cluster of about 15\u201325 facility sites, frees their open/close decisions and the assignments of the customers they currently serve, fixes everything else to the incumbent, and re-optimizes that region with short cutoff sub-MIPs.",
+   "t_launch": 621.7,
+   "status": "ok",
+   "obj": 41632.5000882192,
+   "runtime": 54.74,
+   "error": null,
+   "improved_incumbent": true
+  },
+  {
+   "t": 621.7,
+   "decide_s": 55.1,
+   "kind": "code",
+   "code": "import numpy as np, time\n\ndef heuristic(data, ctx, tools):\n    t0 = time.time()\n    TL = min(ctx.get('time_limit', 60), tools.time_left()) - 4\n    C = np.array(data['transport_cost'], dtype=float)\n    n, m = C.shape\n    d = np.array(data['demand'], dtype=float)\n    cap = np.array(data['capacity'], dtype=float)\n    f = np.array(data['fixed_cost'], dtype=float)\n    fxy = np.array(data['facility_xy'], dtype=float)[:, :2]\n    fd = np.linalg.norm(fxy[:, None] - fxy[None, :], axis=2)\n    rng = tools.rng\n    inc = ctx.get('incumbent')\n    if not inc:\n        return None\n    asg = np.full(n, -1)\n    for i in range(n):\n        for j in range(m):\n            if inc.get(f\"x_{i}_{j}\", 0) > 0.5:\n                asg[i] = j; break\n    if (asg < 0).any():\n        return None\n    ar = np.arange(n)\n\n    def cost(a):\n        op = np.unique(a)\n        return f[op].sum() + C[ar, a].sum()\n\n    def loads(a):\n        return np.bincount(a, weights=d, minlength=m)\n\n    def ls(a, openm):\n        a = a.copy(); load = loads(a)\n        for _ in range(30):\n            imp = False\n            for i in rng.sample(range(n), n):\n                cur = C[i, a[i]]\n                ok = openm & (load + d[i] <= cap + 1e-9)\n                ok[a[i]] = False\n                if not ok.any(): continue\n                cc = np.where(ok, C[i], np.inf)\n                j = int(np.argmin(cc))\n                if cc[j] < cur - 1e-9:\n                    load[a[i]] -= d[i]; load[j] += d[i]; a[i] = j; imp = True\n            for i in range(n):\n                ai = a[i]\n                ca = C[ar, a]\n                delta = C[i, a] + C[ar, ai] - C[i, ai] - ca\n                feas = (load[ai] - d[i] + d <= cap[ai] + 1e-9) & (load[a] - d + d[i] <= cap[a] + 1e-9) & (a != ai)\n                delta = np.where(feas, delta, np.inf)\n                k = int(np.argmin(delta))\n                if delta[k] < -1e-9:\n                    ak = a[k]\n                    load[ai] += d[k] - d[i]; load[ak] += d[i] - d[k]\n                    a[i] = ak; a[k] = ai; imp = True\n            if not imp: break\n        return a\n\n    def repair(a, openm, custs):\n        a = a.copy(); load = loads(a)\n        for i in custs:\n            load[a[i]] -= d[i]; a[i] = -1\n        for i in sorted(custs, key=lambda i: -d[i]):\n            ok = openm & (load + d[i] <= cap + 1e-9)\n            if not ok.any(): return None\n            j = int(np.argmin(np.where(ok, C[i], np.inf)))\n            a[i] = j; load[j] += d[i]\n        return a\n\n    openm = np.zeros(m, bool); openm[np.unique(asg)] = True\n    asg = ls(asg, openm); best = asg.copy(); bobj = cost(best)\n    cur = best.copy(); cobj = bobj\n\n    def try_move(a, close, opn):\n        om = np.zeros(m, bool); om[np.unique(a)] = True\n        for j in close: om[j] = False\n        for j in opn: om[j] = True\n        custs = [i for i in range(n) if not om[a[i]]]\n        if opn:\n            # pull customers that benefit to new facility\n            na = a.copy()\n            for j in opn:\n                gain = C[ar, na] - C[:, j]\n                custs += [int(i) for i in np.argsort(-gain)[:15] if gain[i] > 0]\n            custs = list(set(custs))\n        na = repair(a, om, custs)\n        if na is None: return None, None\n        na = ls(na, om)\n        return na, cost(na)\n\n    LSEND = TL - 18\n    while time.time() - t0 < LSEND:\n        opens = list(np.unique(cur)); closed = [j for j in range(m) if j not in opens]\n        r = rng.random()\n        if r < 0.3 and len(opens) > 1:\n            mv = ([int(rng.choice(opens))], [])\n        elif r < 0.55:\n            mv = ([], [int(rng.choice(closed))]) if closed else ([], [])\n        else:\n            a_ = int(rng.choice(opens))\n            near = [int(j) for j in np.argsort(fd[a_]) if j in closed][:6]\n            if not near: continue\n            mv = ([a_], [int(rng.choice(near))])\n        na, no = try_move(cur, *mv)\n        if na is None: continue\n        if no < cobj - 1e-6 or rng.random() < 0.05:\n            cur, cobj = na, no\n            if no < bobj - 1e-6:\n                best, bobj = na.copy(), no\n        elif rng.random() < 0.02:\n            cur, cobj = best.copy(), bobj\n\n    def mk(a):\n        s = {}\n        op = set(int(j) for j in np.unique(a))\n        for j in range(m): s[f\"y_{j}\"] = 1.0 if j in op else 0.0\n        for i in range(n):\n            for j in range(m):\n                s[f\"x_{i}_{j}\"] = 1.0 if a[i] == j else 0.0\n        return s\n\n    sol = mk(best); sobj = bobj\n    incobj = ctx.get('incumbent_obj') or float('inf')\n    rem = TL - (time.time() - t0)\n    if rem > 6:\n        op = np.unique(best)\n        fix = {}\n        for j in range(m): fix[f\"y_{j}\"] = 1.0 if j in op else 0.0\n        for i in range(n):\n            ordr = op[np.argsort(C[i, op])]\n            keep = set(int(j) for j in ordr[:7]); keep.add(int(best[i]))\n            for j in range(m):\n                if j not in keep: fix[f\"x_{i}_{j}\"] = 0.0\n        try:\n            st, obj, a = tools.submip(fix=fix, time_limit=max(4.0, rem - 2),\n                                      cutoff=min(sobj, incobj) - 1e-6)\n            if a is not None and obj is not None and obj < sobj - 1e-6:\n                return a\n        except Exception:\n            pass\n    if sobj < incobj - 1e-6:\n        return sol\n    return None\n",
+   "label": "gen#13",
+   "reason": "This runs a fast numpy local search in place of the stalled sub-MIPs: it does customer shift and swap moves plus facility close, open and swap moves with greedy capacity-aware repair, then iterated perturbation, and finishes with a short assignment sub-MIP on the best open set.",
+   "t_launch": 676.9,
+   "status": "ok",
+   "obj": 41632.5000882192,
+   "runtime": 54.33,
+   "error": null,
+   "improved_incumbent": false
+  },
+  {
+   "t": 676.9,
+   "decide_s": 54.6,
+   "kind": "code",
+   "code": "import numpy as np, time\n\ndef heuristic(data, ctx, tools):\n    t0 = time.time()\n    TL = min(ctx.get('time_limit', 60), tools.time_left()) - 4\n    C = np.array(data['transport_cost'], dtype=float)\n    n, m = C.shape\n    fxy = np.array(data['facility_xy'], dtype=float)[:, :2]\n    fd = np.linalg.norm(fxy[:, None] - fxy[None, :], axis=2)\n    inc = ctx.get('incumbent')\n    if not inc:\n        return None\n    best_obj = ctx.get('incumbent_obj')\n    if best_obj is None:\n        try: best_obj = tools.objective(inc)\n        except Exception: return None\n    rng = tools.rng\n\n    def parse(s):\n        asg = np.full(n, -1)\n        for i in range(n):\n            for j in range(m):\n                if s.get(f\"x_{i}_{j}\", 0) > 0.5:\n                    asg[i] = j; break\n        y = np.zeros(m, dtype=int)\n        for j in range(m):\n            if s.get(f\"y_{j}\", 0) > 0.5: y[j] = 1\n        y[np.unique(asg[asg >= 0])] = 1\n        return asg, y\n\n    asg, y = parse(inc)\n    if (asg < 0).any():\n        return None\n    found = None\n    first = True\n    while True:\n        rem = TL - (time.time() - t0)\n        if rem < 6: break\n        fix = {}\n        for i in range(n):\n            keep = set(int(j) for j in np.argsort(C[i])[:10]); keep.add(int(asg[i]))\n            for j in range(m):\n                if j not in keep:\n                    fix[f\"x_{i}_{j}\"] = 0.0\n        k = 4 if first else rng.choice([3, 5])\n        row = {}\n        nopen = 0\n        for j in range(m):\n            if y[j]:\n                row[f\"y_{j}\"] = -1.0; nopen += 1\n            else:\n                row[f\"y_{j}\"] = 1.0\n        cons = [(row, \"<=\", float(k - nopen))]\n        tl = max(4.0, min(28.0 if first else 15.0, rem - 1.5))\n        try:\n            st, obj, a = tools.submip(fix=fix, time_limit=tl, extra_constraints=cons,\n                                      cutoff=best_obj - 1e-6)\n        except Exception:\n            st, obj, a = None, None, None\n        first = False\n        if a is not None and obj is not None and obj < best_obj - 1e-6:\n            na, ny = parse(a)\n            if not (na < 0).any():\n                best_obj = obj; found = dict(a); asg, y = na, ny\n                continue\n        # fallback: regional sub-MIP\n        rem = TL - (time.time() - t0)\n        if rem < 6: break\n        opens = [int(j) for j in np.where(y == 1)[0]]\n        c = int(rng.choice(opens))\n        R = rng.randint(18, 28)\n        region = set(int(j) for j in np.argsort(fd[c])[:R])\n        reg_list = np.array(sorted(region))\n        fix = {}\n        for j in range(m):\n            if j not in region:\n                fix[f\"y_{j}\"] = float(y[j])\n        for i in range(n):\n            if int(asg[i]) in region:\n                ordr = reg_list[np.argsort(C[i, reg_list])]\n                keep = set(int(j) for j in ordr[:12]); keep.add(int(asg[i]))\n                for j in range(m):\n                    if j not in keep:\n                        fix[f\"x_{i}_{j}\"] = 0.0\n            else:\n                for j in range(m):\n                    fix[f\"x_{i}_{j}\"] = 1.0 if asg[i] == j else 0.0\n        tl = max(4.0, min(12.0, rem - 1.5))\n        try:\n            st, obj, a = tools.submip(fix=fix, time_limit=tl, cutoff=best_obj - 1e-6)\n        except Exception:\n            st, obj, a = None, None, None\n        if a is not None and obj is not None and obj < best_obj - 1e-6:\n            na, ny = parse(a)\n            if not (na < 0).any():\n                best_obj = obj; found = dict(a); asg, y = na, ny\n    return found\n",
+   "label": "gen#14",
+   "reason": "I'll run a local-branching sub-MIP over the facility-open decisions, allowing at most about 4 open/close flips from the incumbent, with each customer restricted to its 10 cheapest sites; any remaining time goes to the region sub-MIPs that worked earlier.",
+   "t_launch": 731.5,
+   "status": "ok",
+   "obj": 41631.7561753092,
+   "runtime": 54.93,
+   "error": null,
+   "improved_incumbent": true
+  },
+  {
+   "t": 731.5,
+   "decide_s": 55.2,
+   "kind": "code",
+   "code": "import numpy as np, time\n\ndef heuristic(data, ctx, tools):\n    t0 = time.time()\n    TL = min(ctx.get('time_limit', 60), tools.time_left()) - 3\n    C = np.array(data['transport_cost'], dtype=float)\n    n, m = C.shape\n    fxy = np.array(data['facility_xy'], dtype=float)[:, :2]\n    fd = np.linalg.norm(fxy[:, None] - fxy[None, :], axis=2)\n    inc = ctx.get('incumbent')\n    if not inc:\n        return None\n    best_obj = ctx.get('incumbent_obj') or float('inf')\n    lp = ctx.get('root_lp') or {}\n    asg = np.full(n, -1)\n    for i in range(n):\n        for j in range(m):\n            if inc.get(f\"x_{i}_{j}\", 0) > 0.5:\n                asg[i] = j; break\n    if (asg < 0).any():\n        return None\n    y = np.zeros(m, int); y[np.unique(asg)] = 1\n    ylp = np.array([lp.get(f\"y_{j}\", float(y[j])) for j in range(m)])\n    free = set()\n    for j in range(m):\n        if (y[j] == 1 and ylp[j] < 0.9) or (y[j] == 0 and ylp[j] > 0.1):\n            free.add(j)\n    # expand with neighbors of free facilities\n    seeds = list(free)\n    for j in seeds:\n        for k in np.argsort(fd[j])[:3]:\n            free.add(int(k))\n    rng = tools.rng\n    while len(free) < 24:\n        c = int(rng.choice([int(j) for j in np.where(y == 1)[0]]))\n        for k in np.argsort(fd[c])[:5]:\n            free.add(int(k))\n    if len(free) > 45:\n        free = set(sorted(free, key=lambda j: abs(ylp[j] - 0.5))[:45])\n    avail = np.array([j for j in range(m) if y[j] == 1 or j in free])\n    fix = {}\n    for j in range(m):\n        if j not in free:\n            fix[f\"y_{j}\"] = float(y[j])\n    for i in range(n):\n        ordr = avail[np.argsort(C[i, avail])]\n        keep = set(int(j) for j in ordr[:12]); keep.add(int(asg[i]))\n        for j in range(m):\n            if j not in keep:\n                fix[f\"x_{i}_{j}\"] = 0.0\n    row = {}; nop = 0\n    for j in free:\n        if y[j]:\n            row[f\"y_{j}\"] = -1.0; nop += 1\n        else:\n            row[f\"y_{j}\"] = 1.0\n    cons = [(row, \"<=\", float(8 - nop))] if row else None\n    found = None\n    rem = TL - (time.time() - t0)\n    try:\n        st, obj, a = tools.submip(fix=fix, time_limit=max(5.0, rem * 0.7),\n                                  extra_constraints=cons, cutoff=best_obj - 1e-6)\n        if a is not None and obj is not None and obj < best_obj - 1e-6:\n            found = a; best_obj = obj\n    except Exception:\n        pass\n    rem = TL - (time.time() - t0)\n    if found is None and rem > 8:\n        try:\n            st, obj, a = tools.submip(fix=fix, time_limit=rem - 1.5, cutoff=best_obj - 1e-6)\n            if a is not None and obj is not None and obj < best_obj - 1e-6:\n                found = a\n        except Exception:\n            pass\n    return found\n",
+   "label": "gen#15",
+   "reason": "This is a RINS-style sub-MIP: it fixes the y_j where the root LP agrees with the incumbent, frees the uncertain or disagreeing facilities plus their neighbours, caps the number of facility flips, prunes far-away assignments, and falls back to an unrestricted run if the first solve fails.",
+   "t_launch": 786.7,
+   "status": "no_solution",
+   "obj": null,
+   "runtime": 55.71,
+   "error": null,
+   "improved_incumbent": false
+  },
+  {
+   "t": 786.8,
+   "decide_s": 55.9,
+   "kind": "code",
+   "code": "import numpy as np, time\n\ndef heuristic(data, ctx, tools):\n    t0 = time.time()\n    TL = min(ctx.get('time_limit', 60), tools.time_left()) - 4\n    C = np.array(data['transport_cost'], dtype=float)\n    n, m = C.shape\n    d = np.array(data['demand'], dtype=float)\n    cap = np.array(data['capacity'], dtype=float)\n    f = np.array(data['fixed_cost'], dtype=float)\n    fxy = np.array(data['facility_xy'], dtype=float)[:, :2]\n    fd = np.linalg.norm(fxy[:, None] - fxy[None, :], axis=2)\n    inc = ctx.get('incumbent')\n    if not inc:\n        return None\n    rng = tools.rng\n    asg = np.full(n, -1)\n    for i in range(n):\n        for j in range(m):\n            if inc.get(f\"x_{i}_{j}\", 0) > 0.5:\n                asg[i] = j; break\n    if (asg < 0).any():\n        return None\n    y = np.zeros(m, bool); y[np.unique(asg)] = True\n\n    def cost(a, yy):\n        return f[yy].sum() + C[np.arange(n), a].sum()\n\n    def loads(a):\n        return np.bincount(a, weights=d, minlength=m)\n\n    def local(a, yy, tend):\n        a = a.copy(); ld = loads(a)\n        improved = True\n        while improved and time.time() < tend:\n            improved = False\n            # shifts\n            for i in rng.sample(range(n), n):\n                ai = a[i]\n                ok = yy & (ld + d[i] <= cap + 1e-9)\n                ok[ai] = False\n                if not ok.any(): continue\n                dl = np.where(ok, C[i] - C[i, ai], np.inf)\n                j = int(np.argmin(dl))\n                if dl[j] < -1e-9:\n                    ld[ai] -= d[i]; ld[j] += d[i]; a[i] = j; improved = True\n            # swaps\n            idx = np.arange(n)\n            for i in rng.sample(range(n), n):\n                if time.time() > tend: break\n                ai = a[i]\n                b = a\n                dl = C[i, b] + C[idx, ai] - C[i, ai] - C[idx, b]\n                feas = (b != ai) & (ld[b] - d + d[i] <= cap[b] + 1e-9) & (ld[ai] - d[i] + d <= cap[ai] + 1e-9)\n                dl = np.where(feas, dl, np.inf)\n                k = int(np.argmin(dl))\n                if dl[k] < -1e-9:\n                    bk = a[k]\n                    ld[ai] += d[k] - d[i]; ld[bk] += d[i] - d[k]\n                    a[i], a[k] = bk, ai; improved = True\n        return a\n\n    def repair(a, yy, custs):\n        a = a.copy(); ld = loads(a)\n        for i in sorted(custs, key=lambda i: -d[i]):\n            ld[a[i]] -= d[i]\n            ok = yy & (ld + d[i] <= cap + 1e-9)\n            if not ok.any(): return None\n            j = int(np.argmin(np.where(ok, C[i], np.inf)))\n            a[i] = j; ld[j] += d[i]\n        return a\n\n    tend = t0 + TL - 12\n    asg = local(asg, y, tend)\n    best = cost(asg, y)\n    best0 = ctx.get('incumbent_obj') or best + 1\n    while time.time() < tend:\n        mv = rng.random()\n        yy = y.copy()\n        opens = np.where(y)[0]; closed = np.where(~y)[0]\n        if mv < 0.35 and len(opens) > 1:\n            j = int(rng.choice(list(opens))); yy[j] = False\n            custs = list(np.where(asg == j)[0])\n        elif mv < 0.6 and len(closed):\n            k = int(rng.choice(list(closed))); yy[k] = True\n            custs = []\n        elif len(closed) and len(opens) > 1:\n            j = int(rng.choice(list(opens)))\n            cand = [int(k) for k in np.argsort(fd[j])[1:8] if not y[k]]\n            if not cand: continue\n            k = rng.choice(cand); yy[j] = False; yy[k] = True\n            custs = list(np.where(asg == j)[0])\n        else:\n            continue\n        a2 = repair(asg, yy, custs)\n        if a2 is None: continue\n        a2 = local(a2, yy, min(tend, time.time() + 3))\n        yy = np.zeros(m, bool); yy[np.unique(a2)] = True\n        c2 = cost(a2, yy)\n        if c2 < best - 1e-6:\n            best, asg, y = c2, a2, yy\n\n    def todict(a, yy):\n        s = {}\n        for j in range(m): s[f\"y_{j}\"] = 1.0 if yy[j] else 0.0\n        for i in range(n):\n            for j in range(m):\n                s[f\"x_{i}_{j}\"] = 1.0 if a[i] == j else 0.0\n        return s\n\n    found = todict(asg, y) if best < best0 - 1e-6 else None\n    cutoff = min(best, best0) - 1e-6\n    rem = TL - (time.time() - t0)\n    if rem > 5:\n        fix = {}\n        av = np.where(y)[0]\n        for j in range(m): fix[f\"y_{j}\"] = 1.0 if y[j] else 0.0\n        for i in range(n):\n            ordr = av[np.argsort(C[i, av])]\n            keep = set(int(j) for j in ordr[:8]); keep.add(int(asg[i]))\n            for j in range(m):\n                if j not in keep: fix[f\"x_{i}_{j}\"] = 0.0\n        try:\n            st, obj, a = tools.submip(fix=fix, time_limit=rem - 1.5, cutoff=cutoff)\n            if a is not None and obj is not None and obj < cutoff:\n                found = a\n        except Exception:\n            pass\n    return found\n",
+   "label": "gen#16",
+   "reason": "The idea is a fast numpy local search over the incumbent, then one short sub-MIP. The search uses customer shift and swap moves plus facility close, open and swap moves with greedy repair. The sub-MIP keeps the best set of open facilities fixed and polishes only the assignments.",
+   "t_launch": 842.7,
+   "status": "ok",
+   "obj": 41631.7561753092,
+   "runtime": 54.7,
+   "error": null,
+   "improved_incumbent": false
+  },
+  {
+   "t": 842.8,
+   "decide_s": 55.0,
+   "kind": "code",
+   "code": "import numpy as np, time\n\ndef heuristic(data, ctx, tools):\n    t0 = time.time()\n    TL = min(ctx.get('time_limit', 60), tools.time_left()) - 3\n    if TL < 4:\n        return None\n    C = np.array(data['transport_cost'], dtype=float)\n    n, m = C.shape\n    fxy = np.array(data['facility_xy'], dtype=float)[:, :2]\n    fd = np.linalg.norm(fxy[:, None] - fxy[None, :], axis=2)\n    inc = ctx.get('incumbent')\n    if not inc:\n        return None\n    best_obj = ctx.get('incumbent_obj') or float('inf')\n    rng = tools.rng\n    asg = np.full(n, -1)\n    for i in range(n):\n        for j in range(m):\n            if inc.get(f\"x_{i}_{j}\", 0) > 0.5:\n                asg[i] = j; break\n    if (asg < 0).any():\n        return None\n    y = np.zeros(m, int); y[np.unique(asg)] = 1\n    nearest = np.argmin(C, axis=1)\n    found = None\n    tried = set()\n    while True:\n        rem = TL - (time.time() - t0)\n        if rem < 4:\n            break\n        opens = [int(j) for j in np.where(y == 1)[0] if int(j) not in tried]\n        if not opens:\n            tried.clear(); continue\n        c = rng.choice(opens); tried.add(c)\n        K = rng.choice([10, 12, 14, 16])\n        cl = set(int(k) for k in np.argsort(fd[c])[:K])\n        fix = {}\n        for j in range(m):\n            if j not in cl:\n                fix[f\"y_{j}\"] = float(y[j])\n        for i in range(n):\n            if int(asg[i]) in cl or int(nearest[i]) in cl:\n                allowed = set(cl); allowed.add(int(asg[i]))\n                for j in range(m):\n                    if j not in allowed:\n                        fix[f\"x_{i}_{j}\"] = 0.0\n            else:\n                for j in range(m):\n                    fix[f\"x_{i}_{j}\"] = 1.0 if j == asg[i] else 0.0\n        try:\n            st, obj, a = tools.submip(fix=fix, time_limit=min(10.0, rem - 1.5),\n                                      cutoff=best_obj - 1e-6)\n        except Exception:\n            continue\n        if a is not None and obj is not None and obj < best_obj - 1e-6:\n            best_obj = obj; found = a\n            for i in range(n):\n                for j in range(m):\n                    if a.get(f\"x_{i}_{j}\", 0) > 0.5:\n                        asg[i] = j; break\n            y = np.zeros(m, int); y[np.unique(asg)] = 1\n            tried.clear()\n    return found\n",
+   "label": "gen#17",
+   "reason": "nce only about 55 s of solver time remain, this runs a quick series of small spatial-cluster sub-MIPs: each frees the open/close decisions of about 14 neighbouring facilities and re-optimises only the customers attached to them, then accepts any improvement and repeats until the time is nearly gone.",
+   "t_launch": 897.8,
+   "status": "killed",
+   "obj": null,
+   "runtime": null,
+   "error": "timeout or solve finished",
+   "improved_incumbent": false
+  }
+ ],
+ "llm": {
+  "backend": "openai_compat",
+  "model": "aws/claude5_5_opus",
+  "calls": 17,
+  "input_tokens": 83336,
+  "output_tokens": 39908,
+  "latency_s": 383.7
+ }
+}

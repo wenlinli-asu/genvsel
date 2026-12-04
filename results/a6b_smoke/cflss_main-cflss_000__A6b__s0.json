@@ -1,0 +1,144 @@
+{
+ "stem": "instances/cflss_main/cflss_000",
+ "arm": "A6b",
+ "seed": 0,
+ "time_limit": 150.0,
+ "pipeline": 1,
+ "slept_s": 0.0,
+ "heur_time": 60.0,
+ "wall": 150.1,
+ "status": "timelimit",
+ "primal": 36959.679845013896,
+ "dual": 35828.77631533565,
+ "gap": 0.03156411259276499,
+ "nodes": 78,
+ "solve_time": 150.003198,
+ "root_lp_t": 3.0,
+ "root_lp_obj": 35767.47984034381,
+ "improvements": [
+  [
+   0.51,
+   64737.1373392188,
+   "scip"
+  ],
+  [
+   3.03,
+   43923.209771372975,
+   "scip"
+  ],
+  [
+   5.14,
+   41781.83521704801,
+   "scip"
+  ],
+  [
+   28.58,
+   39113.82336927791,
+   "scip"
+  ],
+  [
+   28.69,
+   39093.576035524915,
+   "gen#1"
+  ],
+  [
+   66.01,
+   37090.5645243029,
+   "gen#2"
+  ],
+  [
+   122.66,
+   36959.679845013896,
+   "gen#3"
+  ]
+ ],
+ "injections": [
+  {
+   "t": 28.7,
+   "label": "gen#1",
+   "obj": 39093.576035525,
+   "accepted": true,
+   "via": "heur"
+  },
+  {
+   "t": 66.02,
+   "label": "gen#2",
+   "obj": 37090.564524303,
+   "accepted": true,
+   "via": "heur"
+  },
+  {
+   "t": 122.67,
+   "label": "gen#3",
+   "obj": 36959.679845014,
+   "accepted": true,
+   "via": "heur"
+  }
+ ],
+ "history": [
+  {
+   "t": 3.1,
+   "decide_s": 12.2,
+   "kind": "code",
+   "code": "def heuristic(data, ctx, tools):\n    lp = ctx.get(\"root_lp\")\n    inc = ctx.get(\"incumbent\")\n    best = None\n    best_obj = ctx.get(\"incumbent_obj\")\n    ints = tools.int_vars\n    if lp is None and inc is None:\n        return None\n\n    def run(fix, tl):\n        nonlocal best, best_obj\n        if tl < 3:\n            return False\n        st, obj, sol = tools.submip(fix=fix, time_limit=tl,\n                                    cutoff=(best_obj - 1e-6) if best_obj is not None else None)\n        if sol is not None and obj is not None and (best_obj is None or obj < best_obj - 1e-9):\n            best, best_obj = sol, obj\n            return True\n        return False\n\n    if inc is not None and lp is not None:\n        # RINS: fix where incumbent agrees with LP\n        cur = dict(inc)\n        fix = {}\n        for v in ints:\n            if v in cur and v in lp and abs(lp[v] - cur[v]) < 1e-6:\n                fix[v] = cur[v]\n        run(fix, min(25, tools.time_left() - 5))\n        if best is not None:\n            cur = {v: best[v] for v in ints if v in best}\n            fix = {v: cur[v] for v in ints if v in cur and v in lp and abs(lp[v] - cur[v]) < 1e-6}\n            run(fix, min(15, tools.time_left() - 5))\n        # random partial fix of incumbent (looser neighborhood)\n        tries = 0\n        while tools.time_left() > 12 and tries < 3:\n            tries += 1\n            cur = {v: best[v] for v in ints if v in best} if best is not None else dict(inc)\n            fix = {}\n            for v in ints:\n                if v not in cur:\n                    continue\n                agree = v in lp and abs(lp[v] - cur[v]) < 1e-6\n                p = 0.9 if agree else 0.5\n                if tools.rng.random() < p:\n                    fix[v] = cur[v]\n            run(fix, min(12, tools.time_left() - 5))\n    elif lp is not None:\n        # RENS: fix near-integral LP values\n        fix = {v: round(lp[v]) for v in ints if v in lp and abs(lp[v] - round(lp[v])) < 1e-6}\n        run(fix, min(40, tools.time_left() - 5))\n\n    return best\n",
+   "label": "gen#1",
+   "reason": "This is RINS: fix every integer variable where the incumbent and the root LP agree, then solve the remaining sub-MIP with an objective cutoff; if that fails, fall back to a looser random partial fix, or to RENS (fixing near-integral LP values) when there is no incumbent.",
+   "t_launch": 15.3,
+   "status": "ok",
+   "obj": 39093.576035525,
+   "runtime": 1.02,
+   "error": null,
+   "improved_incumbent": true
+  },
+  {
+   "t": 15.4,
+   "decide_s": 13.5,
+   "kind": "code",
+   "code": "def heuristic(data, ctx, tools):\n    import math\n    lp = ctx.get(\"root_lp\")\n    inc = ctx.get(\"incumbent\")\n    best = None\n    best_obj = ctx.get(\"incumbent_obj\")\n    ints = tools.int_vars\n    if lp is None:\n        return None\n\n    def run(fix, lb, ub, tl, feas=False):\n        nonlocal best, best_obj\n        if tl < 3:\n            return False\n        st, obj, sol = tools.submip(fix=fix, time_limit=tl, lower_bounds=lb, upper_bounds=ub,\n                                    cutoff=(best_obj - 1e-6) if best_obj is not None else None,\n                                    emphasis_feasibility=feas)\n        if sol is not None and obj is not None and (best_obj is None or obj < best_obj - 1e-9):\n            best, best_obj = sol, obj\n            return True\n        return False\n\n    # RENS: fix LP-integral vars, bound fractional ones to floor/ceil\n    fix, lb, ub = {}, {}, {}\n    for v in ints:\n        if v not in lp:\n            continue\n        x = lp[v]\n        r = round(x)\n        if abs(x - r) < 1e-6:\n            fix[v] = r\n        else:\n            lb[v] = math.floor(x)\n            ub[v] = math.ceil(x)\n    run(fix, lb, ub, min(25, tools.time_left() - 5))\n\n    # Looser: free vars where incumbent disagrees with LP, plus random 15% of rest\n    tries = 0\n    while tools.time_left() > 10 and tries < 3:\n        tries += 1\n        cur = {v: best[v] for v in ints if v in best} if best is not None else (dict(inc) if inc else None)\n        fix = {}\n        for v in ints:\n            if v not in lp:\n                continue\n            x = lp[v]\n            r = round(x)\n            if abs(x - r) < 1e-6:\n                if cur is not None and v in cur and abs(cur[v] - r) > 0.5:\n                    continue  # disagreement -> free\n                if tools.rng.random() < 0.85:\n                    fix[v] = r\n        run(fix, None, None, min(12, tools.time_left() - 4))\n\n    return best\n",
+   "label": "gen#2",
+   "reason": "This is a RENS-style search that differs from the earlier RINS run: it fixes every integer variable that is integral at the root LP and boxes the 208 fractional ones to floor/ceil, falling back to a looser LP-guided neighbourhood if that finds nothing.",
+   "t_launch": 28.9,
+   "status": "ok",
+   "obj": 37090.564524303,
+   "runtime": 36.7,
+   "error": null,
+   "improved_incumbent": true
+  },
+  {
+   "t": 28.9,
+   "decide_s": 37.0,
+   "kind": "code",
+   "code": "def heuristic(data, ctx, tools):\n    import time\n    t0 = time.time()\n    lp = ctx.get(\"root_lp\") or {}\n    inc = ctx.get(\"incumbent\")\n    best_obj = ctx.get(\"incumbent_obj\")\n    if inc is None:\n        return None\n    ints = tools.int_vars\n    cur = {v: inc[v] for v in ints if v in inc}\n    best = None\n    budget = min(ctx.get(\"time_limit\", 60), tools.time_left()) - 4\n\n    def left():\n        return budget - (time.time() - t0)\n\n    def lb_row(center, k):\n        row = {}\n        rhs = k\n        for v, val in center.items():\n            if abs(val) < 1e-6:\n                row[v] = 1.0\n            elif abs(val - 1) < 1e-6:\n                row[v] = -1.0\n                rhs -= 1\n        return (row, \"<=\", rhs)\n\n    k = 25\n    it = 0\n    while left() > 6 and it < 5:\n        it += 1\n        tl = min(18, left() - 1)\n        if tl < 4:\n            break\n        # fix integer vars where incumbent agrees with LP (with prob) to shrink the sub-MIP, plus local branching\n        fix = {}\n        for v, val in cur.items():\n            if v in lp and abs(lp[v] - val) < 1e-6 and tools.rng.random() < 0.5:\n                fix[v] = val\n        try:\n            st, obj, sol = tools.submip(fix=fix, time_limit=tl,\n                                        extra_constraints=[lb_row(cur, k)],\n                                        cutoff=(best_obj - 1e-6) if best_obj is not None else None)\n        except Exception:\n            st, obj, sol = None, None, None\n        if sol is not None and obj is not None and (best_obj is None or obj < best_obj - 1e-9):\n            best, best_obj = sol, obj\n            cur = {v: sol[v] for v in ints if v in sol}\n            # stay at similar radius around the new center\n        else:\n            k = int(k * 1.8) + 5\n    return best\n",
+   "label": "gen#3",
+   "reason": "This runs local branching around the incumbent: a sub-MIP limits the Hamming distance from it on the 0/1-valued integer variables, which is a different kind of neighbourhood from the earlier RINS/RENS fixings, and the radius adapts depending on whether the last solve improved.",
+   "t_launch": 65.9,
+   "status": "ok",
+   "obj": 36959.679845014,
+   "runtime": 55.14,
+   "error": null,
+   "improved_incumbent": true
+  },
+  {
+   "t": 65.9,
+   "decide_s": 55.4,
+   "kind": "code",
+   "code": "def heuristic(data, ctx, tools):\n    import time\n    t0 = time.time()\n    lp = ctx.get(\"root_lp\") or {}\n    inc = ctx.get(\"incumbent\")\n    best_obj = ctx.get(\"incumbent_obj\")\n    if inc is None:\n        return None\n    ints = tools.int_vars\n    cur = {v: inc[v] for v in ints if v in inc}\n    best = None\n    budget = min(ctx.get(\"time_limit\", 60), tools.time_left()) - 4\n\n    def left():\n        return budget - (time.time() - t0)\n\n    def run(fix, tl):\n        nonlocal best, best_obj, cur\n        if tl < 3:\n            return False\n        try:\n            st, obj, sol = tools.submip(fix=fix, time_limit=tl,\n                                        cutoff=(best_obj - 1e-6) if best_obj is not None else None)\n        except Exception:\n            return False\n        if sol is not None and obj is not None and (best_obj is None or obj < best_obj - 1e-9):\n            best, best_obj = sol, obj\n            cur = {v: sol[v] for v in ints if v in sol}\n            return True\n        return False\n\n    # Pure RINS: fix all agreeing vars\n    fix = {v: val for v, val in cur.items() if v in lp and abs(lp[v] - val) < 1e-6}\n    run(fix, min(20, left() - 1))\n\n    # Iterated RINS-mutation with adaptive fixing rate\n    p = 0.8\n    it = 0\n    while left() > 6 and it < 8:\n        it += 1\n        fix = {}\n        for v, val in cur.items():\n            if v in lp and abs(lp[v] - val) < 1e-6:\n                if tools.rng.random() < p:\n                    fix[v] = val\n            elif v not in lp and tools.rng.random() < p:\n                fix[v] = val\n        if run(fix, min(12, left() - 1)):\n            pass\n        else:\n            p = max(0.5, p - 0.08)\n    return best\n",
+   "label": "gen#4",
+   "reason": "This uses RINS around the current best: it fixes every integer variable where the incumbent and the root LP agree, solves the rest as a sub-MIP, then repeats with randomly relaxed neighborhoods around each improved solution, adapting the fixing rate.",
+   "t_launch": 121.3,
+   "status": "killed",
+   "obj": null,
+   "runtime": null,
+   "error": "timeout or solve finished",
+   "improved_incumbent": false
+  }
+ ],
+ "llm": {
+  "backend": "openai_compat",
+  "model": "aws/claude5_5_opus",
+  "calls": 4,
+  "input_tokens": 8839,
+  "output_tokens": 4635,
+  "latency_s": 51.7
+ }
+}
